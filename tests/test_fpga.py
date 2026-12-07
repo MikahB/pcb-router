@@ -247,3 +247,12 @@ def test_cli(tmp_path):
     y = tmp_path / 'q.xdc'; y.write_text(XDC.replace('PACKAGE_PIN P4 ', 'PACKAGE_PIN M5 '))
     r = run('fpga-check', '--pinout', PKG, '--xdc', str(y), '--before', str(x), '--config', str(cfg))
     assert r.returncode == 1 and 'sys_clk moved off fixed pin P4' in r.stdout
+
+
+def test_sync_pin_check(tmp_path):
+    from pcbroute.sync import xdc_pin_check
+    ok = XDC.replace('PACKAGE_PIN M4 ', 'PACKAGE_PIN Q ').replace('PACKAGE_PIN N4 ', 'PACKAGE_PIN M4 ').replace('PACKAGE_PIN Q ', 'PACKAGE_PIN N4 ')
+    r = xdc_pin_check(PKG, XDC, ok)
+    assert r['ok'] and r['moved'] == 2
+    r = xdc_pin_check(PKG, XDC, XDC.replace('PACKAGE_PIN P4 ', 'PACKAGE_PIN J4 '))
+    assert not r['ok'] and 'clock sys_clk on J4' in r['errors'][0]

@@ -281,9 +281,13 @@ def _add_lib(p, bk, lib):
 # --- the sync -----------------------------------------------------------------------------------------------------
 
 def sync(routed, project_dir, xdc=None, xdc_ref=None, netclasses='keep', lib=None, dry_run=False, validate=True,
-         cfg=None, log=None):
+         cfg=None, log=None, pinout=None):
     """carry routed (a routed .kicad_pcb, with its .kicad_pro / .kicad_dru / assign.json next to it) into the
-    project in project_dir. Returns the report (also written as sync-report.md / sync.json next to routed)"""
+    project in project_dir. Returns the report (also written as sync-report.md / sync.json next to routed).
+    pinout: the FPGA's package file (xc7a35tcsg325pkg.txt): the updated constraints are checked against it
+    (banks, VCCO, clocks, pairs, configuration pins) and nothing is written when that check fails"""
+    if pinout and not xdc:
+        raise EditError('a package pinout checks the constraints file: give it too (--xdc)')
     from .schematic import Sheet, carry_pins, set_fields
     log = log or (lambda *a: None)
     routed = os.path.abspath(routed)
@@ -388,6 +392,13 @@ def sync(routed, project_dir, xdc=None, xdc_ref=None, netclasses='keep', lib=Non
         s2 = re.sub(r'(PACKAGE_PIN\s+\{?)([A-Za-z]*\d+)\b', sub, s)
         rep['xdc'] = {'file': xdc, 'ref': ref, 'pins_moved': n[0], 'map': move,
                       'not_found': sorted(set(move) - set(re.findall(r'PACKAGE_PIN\s+\{?([A-Za-z]*\d+)\b', s)))}
+        if pinout:
+            rep['xdc']['pin_check'] = xdc_pin_check(pinout, s, s2, xdc)
+            if not rep['xdc']['pin_check']['ok']:
+                rep['ok'] = False
+                if not dry_run:
+                    rep['steps'].append('nothing written: the FPGA pin check of the new constraints failed')
+                    return _report(rep, rdir)
         if s2 != s and not dry_run:
             bk.write(os.path.abspath(xdc), s2)
     # 6. net classes and design rules
@@ -473,6 +484,19 @@ def sync(routed, project_dir, xdc=None, xdc_ref=None, netclasses='keep', lib=Non
     return _report(rep, rdir)
 
 
+def xdc_pin_check(pinout, old_text, new_text, xdc=None):
+    """the FPGA pin check (pcbroute.fpga.check) of constraints new_text against old_text"""
+    from .fpga.pinout import read_pinout, UnsupportedPinout
+    from .fpga.xdc import parse_xdc
+    from .fpga.check import check
+    try:
+        pkg = read_pinout(pinout)
+    except (OSError, UnsupportedPinout) as e:
+        raise EditError(str(e))
+    r = check(pkg, parse_xdc(new_text, xdc), parse_xdc(old_text, xdc))
+    return {'pinout': pinout, 'ok': r['ok'], 'errors': r['errors'], 'warnings': r['warnings'], 'moved': len(r['moved'])}
+
+
 def _report(rep, rdir):
     todo = []
     if rep.get('pins', {}).get('carried'):
@@ -480,6 +504,9 @@ def _report(rep, rdir):
                  'clock-capable pins)', 'change the gateware for the moved pins']
         if not rep.get('xdc'):
             todo.append('update the pin constraints (no constraints file given: --xdc)')
+    pc = (rep.get('xdc') or {}).get('pin_check')
+    if pc and not pc['ok']:
+        todo.insert(0, 'fix the pin constraints: the FPGA pin check failed (see the report); nothing was written')
     if rep.get('pins', {}).get('failed'):
         todo.append('carry the pins listed as not carried by hand')
     if rep.get('parts', {}).get('fields'):
@@ -516,6 +543,11 @@ def report_md(rep):
     if x:
         L += ['', 'Constraints `%s` (%s): %d PACKAGE_PIN lines moved%s' % (x['file'], x['ref'], x['pins_moved'],
                                                                           '; pins not in the file: ' + ', '.join(x['not_found']) if x['not_found'] else '')]
+    pc = (x or {}).get('pin_check')
+    if pc:
+        L += ['', 'FPGA pin check against `%s`: **%s** (%d ports moved; banks, VCCO, VREF, clocks on clock-capable pins, pairs, '
+              'configuration pins)' % (pc['pinout'], 'OK' if pc['ok'] else 'failed', pc['moved'])]
+        L += ['- **%s**' % e for e in pc['errors']] + ['- %s' % w for w in pc['warnings']]
     parts = rep.get('parts') or {}
     L += ['', '## Part changes', '']
     for c in parts.get('fields', []):
