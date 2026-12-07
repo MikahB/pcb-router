@@ -584,6 +584,24 @@ def decap_check(board: str, max_mm: float | None = None, bulk_mm: float | None =
         raise ToolError(str(e))
 
 
+@mcp.tool(annotations=READ)
+def layout_check(board: str, config: str | None = None, rules: dict | None = None) -> dict:
+    """The layout rules of route.json "layout_rules" (or rules, the same object) on a board: copper of nets a keep-out
+    region does not allow (RF end, analog corner: allow_classes / allow_nets), stretches of single-ended fast nets
+    with no ground on the layers next to them and the plane edges they cross (reference), RF track with no ground via
+    close by (fence), part groups closer than min_gap with nothing between them (groups: TX / RX), RF parts' ground
+    pads on thermal reliefs (pads). flags: one per finding, with a location. pcb-router docs config, section Layout
+    rules."""
+    from . import boardedit as E
+    cfg = json.load(open(_path(config, 'config'))) if config else {}
+    if rules:
+        cfg['layout_rules'] = dict(cfg.get('layout_rules') or {}, **rules)
+    try:
+        return E.layout_check(_path(board, 'board'), cfg=cfg)
+    except E.EditError as e:
+        raise ToolError(str(e))
+
+
 @mcp.tool(annotations=WRITE_OUT)
 def rip_drc(board: str, out: str, drc: str | None = None, types: list[str] | None = None, refs: list[str] | None = None,
             uuids: list[str] | None = None, config: str | None = None) -> dict:

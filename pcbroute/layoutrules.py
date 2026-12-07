@@ -551,3 +551,105 @@ def report_lines(res, max_lines=40):
     if len(fl) > max_lines:
         L.append('- ... %d more (pcb-router layout-check --json)' % (len(fl) - max_lines))
     return L
+
+
+# --- the routing side ----------------------------------------------------------------------------------------------
+# From the extract (board.json: zone outlines, rule areas, pads, copper per layer), what each net of a stage may not
+# use (hard) or pays extra for (soft), per layer: [(layers, geometry, cost or None)]. Router.set_net_rules turns the
+# geometries into grid masks (shared by nets with the same rules).
+
+def _board_zone_geoms(board, layer):
+    """[(net, priority, geometry)] of the copper zones on a layer (their outlines)"""
+    return [(z['net'], z.get('priority', 0), rings_poly(z['pts'])) for z in board.get('zones', []) if layer in z['layers']]
+
+
+def referenced_area(board, layer, planes):
+    """the part of a layer's area with a plane-net zone (by outline, less higher-priority zones of other nets) on it"""
+    _, _, _, _, _, unary_union = _shp()
+    zs = _board_zone_geoms(board, layer)
+    out = []
+    for n, pr, g in zs:
+        if any(p.search(n) for p in planes):
+            over = [h for m, q, h in zs if q > pr and not any(p.search(m) for p in planes)]
+            out.append(g.difference(unary_union(over)) if over else g)
+    return unary_union(out) if out else None
+
+
+def router_rules(cfg, board, netclass, nets, layers):
+    """{net: [(layers, geometry, cost)]}: cost None for a hard keep-out. netclass(net) -> class name. layers: the
+    stage's routing layers; board['layers']: the whole stack"""
+    S = settings(cfg)
+    if S is None:
+        return {}
+    _, Polygon, LineString, Point, sbox, unary_union = _shp()
+    stack = board['layers']
+    pads_of = {}
+    for p in board.get('pads', []):
+        pads_of.setdefault(p['net'], []).append((p['x'], p['y']))
+    gnd = re.compile(S['ground'])
+    out = {}
+    rule_areas = [{'name': k.get('name'), 'pts': k['pts']} for k in board.get('keepouts', [])]
+    for r in S['regions']:
+        G = region_geom(r, rule_areas)
+        ok = region_allowed(S, r)
+        lays = [L for L in (r['layers'] or layers) if L in layers]
+        hard = r['mode'] == 'keepout'
+        for n in nets:
+            if ok(n, netclass(n)):
+                continue
+            if any(G.contains(Point(x, y)) for x, y in pads_of.get(n, [])):
+                continue          # its own pads are inside: it has to go in (layout-check names the part)
+            out.setdefault(n, []).append((tuple(lays), G, None if hard else r['cost']))
+    outline = rings_poly(board.get('outline'))
+    for rule in S['reference']:
+        if rule['mode'] not in ('require', 'prefer'):
+            continue
+        sel = Sel(rule['classes'], rule['nets'])
+        mine = [n for n in nets if sel(n, netclass(n))]
+        if not mine:
+            continue
+        planes = [re.compile(p) for p in plane_nets(S, rule)]
+        skip = unary_union([sbox(*b) for b in _skip_boxes({'footprints': [
+            {'ref': f['ref'], 'bbox': f['crtyd'] or [f['x'] - 0.5, f['y'] - 0.5, f['x'] + 0.5, f['y'] + 0.5]}
+            for f in board.get('footprints', [])]}, rule['skip_parts'], rule['skip_margin'])] or [Polygon()])
+        bad = {}
+        for L in layers:
+            refs = [referenced_area(board, M, planes) for M in neighbours(stack, L)]
+            refs = [g for g in refs if g is not None]
+            if rule.get('need', 'either') == 'both':
+                ok_area = refs[0] if len(refs) == len(neighbours(stack, L)) and refs else None
+                for g in refs[1:]:
+                    ok_area = ok_area.intersection(g)
+            else:
+                ok_area = unary_union(refs) if refs else None
+            area = outline if ok_area is None else outline.difference(ok_area)
+            bad[L] = area.difference(skip)
+        cost = None if rule['mode'] == 'require' else rule['cost']
+        for n in mine:
+            own = unary_union([Point(x, y).buffer(max(rule['own_margin'], 0.5) + 0.5) for x, y in pads_of.get(n, [])] or [Polygon()])
+            for L in layers:
+                g = bad[L].difference(own)
+                if not g.is_empty:
+                    out.setdefault(n, []).append(((L,), g, cost))
+    F = S['fence']
+    if F and F.get('reserve', True):
+        # room for the fence: other nets keep out of a strip along the RF copper already on the board, on every layer
+        # (the fence vias go through all of them)
+        sel = Sel(F.get('classes') or [S['rf_classes']], F.get('nets') or [])
+        via = (cfg or {}).get('via') or [0.35, 0.2]
+        gap = F.get('gap', 0.25)
+        strips = []
+        for L in stack:
+            for s in board['shapes'].get(L, []):
+                if s['k'] == 'seg' and sel(s['net'], netclass(s['net'])):
+                    strips.append(LineString([s['a'], s['b']]).buffer(s['r'] + gap + via[0] + 0.1)
+                                  if s['a'] != s['b'] else Point(s['a']).buffer(s['r'] + gap + via[0] + 0.1))
+        if strips:
+            G = unary_union(strips)
+            for n in nets:
+                if sel(n, netclass(n)) or gnd.search(n):
+                    continue
+                if any(G.contains(Point(x, y)) for x, y in pads_of.get(n, [])):
+                    continue
+                out.setdefault(n, []).append((tuple(layers), G, None))
+    return out

@@ -331,6 +331,18 @@ class Ctx:
         self.build_terms()
         self.keep_way(stage.get('keep_way', []), stage.get('keep_way_cost', 30.0))
         self.keep_via_spots(stage.get('via_spot_cost', cfg.get('via_spot_cost', 30.0)))
+        self.layout_rules()
+
+    def layout_rules(self):
+        """route.json layout_rules (layoutrules.py): keep-out regions per net class, the reference-plane area of
+        single-ended fast nets, room for the RF via fences"""
+        if not self.cfg.get('layout_rules'):
+            return
+        from .layoutrules import router_rules
+        rr = router_rules(self.cfg, self.board, self.R.netclass, list(self.nets), list(self.r.layers))
+        if rr:
+            self.r.set_net_rules(rr)
+            log('  layout rules: %d nets kept out of %d areas' % (len(rr), len({id(g) for v in rr.values() for _, g, _ in v})))
 
     def keep_way(self, nets, cost=30.0, r=2):
         """nets of later stages this stage walled in before (its feasibility check said so): route each alone

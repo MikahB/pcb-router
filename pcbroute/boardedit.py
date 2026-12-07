@@ -132,6 +132,44 @@ def decap_check(board, cfg=None):
     return res
 
 
+def layout_facts(board, cfg=None, fill=True):
+    """what the layout rules check (edit_kicad.py layout_facts), zones filled"""
+    if not os.path.exists(board):
+        raise EditError('board not found: %s' % board)
+    return _run('layout_facts', {'board': board, 'fill': fill}, cfg)
+
+
+def layout_check(board, cfg=None):
+    """the layout rules of pcbroute/layoutrules.py (route.json "layout_rules") on a board. read-only"""
+    from . import layoutrules
+    try:
+        res = layoutrules.check(layout_facts(board, cfg), cfg)
+    except ValueError as e:
+        raise EditError(str(e))
+    res['board'] = board
+    return res
+
+
+def fence(board, out=None, cfg=None):
+    """ground via fences along the RF tracks (fence.py): the vias planned on board and, when out is given, written to a
+    copy (zones refilled). Run KiCad's DRC on the result"""
+    from . import fence as FN
+    if out:
+        check_paths(board, out)
+    try:
+        res = FN.plan(layout_facts(board, cfg), cfg)
+    except ValueError as e:
+        raise EditError(str(e))
+    res['board'] = board
+    if out and res['vias']:
+        args = {'board': board, 'out': out, 'vias': res['vias']}
+        r = _run('add_vias', args, cfg)
+        res.update(out=out, warnings=r.get('warnings', []))
+        _record(out, 'fence', {'board': board, 'out': out, 'vias': len(res['vias'])}, {'added': len(res['vias'])})
+        res['change_log'] = os.path.join(os.path.dirname(os.path.abspath(out)), CHANGES)
+    return res
+
+
 # --- edits -----------------------------------------------------------------------------------------------------
 
 def drc_json(board, cfg=None, timeout=900):

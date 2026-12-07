@@ -34,7 +34,7 @@ def add_parsers(sub):
     add_edit_parsers(sub)
 
 
-EDITS = ('viaspot', 'near', 'decap-check', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
+EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
 
 
 def _xy(s):
@@ -71,6 +71,14 @@ def add_edit_parsers(sub):
     s.add_argument('--bulk-mm', type=float, help='larger caps get a warning past this (default 8)')
     s.add_argument('--small-uf', type=float, help='decoupling caps up to this many uF (default 1)')
     s.add_argument('--all', action='store_true', help='list every cap and pin, not only the flags')
+    s = sub.add_parser('layout-check', help='the layout rules (keep-out regions per net class, reference planes, RF via '
+                       'fences, group spacing, RF ground pads) on a board (read-only)')
+    common(s, out=False)
+    s.add_argument('--rules', help='a JSON file with the "layout_rules" (instead of, or on top of, the --config ones)')
+    s = sub.add_parser('fence', help='write a copy of the board with ground via fences along the RF tracks')
+    common(s)
+    s.add_argument('--rules', help='a JSON file with the "layout_rules" (instead of, or on top of, the --config ones)')
+    s.add_argument('--dry-run', action='store_true', help='list the vias, write nothing')
     s = sub.add_parser('rip-drc', help='remove the tracks and vias KiCad\'s DRC names (clearance, shorts, holes, mask)')
     common(s)
     s.add_argument('--drc', help='a DRC report (kicad-cli pcb drc --format json); default: run the DRC now')
@@ -153,6 +161,20 @@ def _print_edit(cmd, r, as_json):
             for p in r['pins']:
                 print('  %-10s %-12s %s' % (p['pin'], p['net'], '%s %.1f mm' % (p['cap'], p['mm']) if p['cap'] else 'none'))
         return
+    if cmd == 'layout-check':
+        from .layoutrules import report_lines
+        print('\n'.join(report_lines(r, max_lines=10 ** 6)))
+        return
+    if cmd == 'fence':
+        print('%d fence vias (%s, via %.2f/%.2f) along %d RF nets; %d spots refused (copper, holes, edge)%s' % (
+            len(r['vias']), r['net'], r['via'][0], r['via'][1], len(r['nets']), r['refused'],
+            '' if r.get('out') else ' (dry run: nothing written)'))
+        for n, k in sorted(r['nets'].items()):
+            print('  %-40s %d' % (n, k))
+        if r.get('out'):
+            print('written:', r['out'])
+            print('logged in', r['change_log'])
+        return
     if cmd == 'sync':
         print(open(r['report']).read())
         print('report: %s' % r['report'])
@@ -218,6 +240,15 @@ def dispatch_edit(a):
             cfg['decap'] = d
             r = E.decap_check(a.board, cfg=cfg)
             r['_all'] = a.all
+        elif a.cmd in ('layout-check', 'fence'):
+            cfg = dict(cfg or {})
+            if a.rules:
+                extra = json.load(open(a.rules))
+                cfg['layout_rules'] = dict(cfg.get('layout_rules') or {}, **extra.get('layout_rules', extra))
+            if a.cmd == 'layout-check':
+                r = E.layout_check(a.board, cfg=cfg)
+            else:
+                r = E.fence(a.board, None if a.dry_run else a.out, cfg=cfg)
         elif a.cmd == 'rip-drc':
             r = E.rip_drc(a.board, a.out, drc=a.drc, types=a.types, refs=a.refs, uuids=a.uuids, cfg=cfg)
         elif a.cmd == 'swap-footprint':

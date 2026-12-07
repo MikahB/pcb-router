@@ -430,9 +430,10 @@ def main():
         except TypeError:
             b.GetBoardPolygonOutlines(ol)
         out.update(layers=cu, tracks=tr, vias=vi, pads=pads, footprints=fps, zones=zones, rule_areas=areas,
-                   netclass=classes, outline=rings(ol),
+                   netclass=classes, outline=rings(ol), clearance={n: round(clearance_of(n), 4) for n in classes},
                    via=[T(ds.GetCurrentViaSize()), T(ds.GetCurrentViaDrill())], min_clearance=T(ds.m_MinClearance),
-                   hole_to_hole=T(ds.m_HoleToHoleMin), hole_clearance=T(ds.m_HoleClearance))
+                   hole_to_hole=T(ds.m_HoleToHoleMin), hole_clearance=T(ds.m_HoleClearance),
+                   edge_clearance=T(ds.m_CopperEdgeClearance))
         finish()
 
     # --- edits: the copper of a part's pads ---------------------------------------------------------------------
@@ -623,6 +624,15 @@ def main():
         if a.get('to'):
             add_track(a['layer'], (x, y), a['to'], net, a.get('width') or width_of(me))
         out.update(net=short(me), at=[x, y], via=[d, drill], stub=a.get('to'), ripped=ripped)
+        save(); check_saved(); finish()
+
+    if cmd == 'add_vias':
+        # many through vias at once (a via fence), no stubs: the caller (fence.py) picked spots clear of other copper
+        for v_ in a['vias']:
+            net = find_net(v_['net']); d, drill = v_['via']
+            v = pcbnew.PCB_VIA(b); v.SetPosition(V(v_['x'], v_['y'])); v.SetWidth(int(round(d * M))); v.SetDrill(int(round(drill * M)))
+            v.SetViaType(pcbnew.VIATYPE_THROUGH); v.SetNet(net); b.Add(v); added.append((key(v), net.GetNetname()))
+        out.update(added=len(a['vias']))
         save(); check_saved(); finish()
 
     if cmd == 'add_track':

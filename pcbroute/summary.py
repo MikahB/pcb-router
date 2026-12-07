@@ -89,7 +89,7 @@ def finish_summary(cfg, report, log=print):
         text = open(md).read()
     except OSError:
         return L
-    section = [HEADING, ''] + ['- ' + line for line in L] + ['', ''] + decoupling(cfg, report, log)
+    section = [HEADING, ''] + ['- ' + line for line in L] + ['', ''] + decoupling(cfg, report, log) + layout(cfg, report, log)
     lines = text.split('\n')
     at = next((i for i, x in enumerate(lines) if x.startswith('## ')), len(lines))
     with open(md, 'w') as f:
@@ -118,3 +118,26 @@ def decoupling(cfg, report, log=print):
         json.dump(res, f, indent=1)
     log('DECOUPLING: %s' % ('every cap at its pin' if not res['flags'] else '%d to look at (report.md, decap.json)' % len(res['flags'])))
     return [DECAP_HEADING, ''] + decap.report_lines(res) + ['', '']
+
+
+LAYOUT_HEADING = '## Layout rules'
+
+
+def layout(cfg, report, log=print):
+    """the Layout rules section (layoutrules.py) on the result, also written to layout.json. Runs when the config has
+    "layout_rules"; a failure is one line"""
+    from . import layoutrules
+    final = (report or {}).get('final')
+    if not cfg.get('layout_rules') or not layoutrules.enabled(cfg) or not final or not os.path.exists(final):
+        return []
+    try:
+        from .boardedit import layout_check
+        res = layout_check(final, cfg)
+    except Exception as e:
+        log('layout check failed: %s' % e)
+        return [LAYOUT_HEADING, '', 'The check failed: %s (pcb-router layout-check %s)' % (e, final), '', '']
+    import json
+    with open(os.path.join(cfg['out'], 'layout.json'), 'w') as f:
+        json.dump(res, f, indent=1)
+    log('LAYOUT RULES: %s' % ('nothing flagged' if not res['flags'] else '%d to look at (report.md, layout.json)' % len(res['flags'])))
+    return [LAYOUT_HEADING, ''] + layoutrules.report_lines(res) + ['', '']
