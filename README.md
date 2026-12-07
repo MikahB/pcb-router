@@ -55,23 +55,16 @@ You need **KiCad 10** on the same computer (pcb-router reads and writes boards w
 and checks them with `kicad-cli`), and Python 3.10 or later. There are three ways in; all three drive
 the same router and write the same files.
 
-> **Before the first release** the repository is private and pcb-router is not on PyPI yet. What works
-> today, with access to the repository: the CLI and the MCP server from a git install (below). The plugin
-> and the `pip install pcb-router` / `uvx pcb-router` / Homebrew lines work **after the first release**.
-
 ### Install
 
 ```
-# today (needs access to the repository):
-pip install "git+https://github.com/embeddedci-com/pcb-router.git"      # or: uv tool install "git+https://..."
-# after the first release:
 pip install pcb-router            # or: pipx install pcb-router / uv tool install pcb-router
 brew install embeddedci-com/tap/pcb-router
 pcb-router --version
 ```
 
 The first run compiles the search kernels (about 30 s, cached after that). Optional, about twice as fast:
-the Rust search kernels, `pip install "pcb-router[native]"` after the first release (wheels for Linux, macOS
+the Rust search kernels, `pip install "pcb-router[native]"` (wheels for Linux, macOS
 and Windows), or `pip install ./native` in a checkout with a Rust toolchain. `pcb-router --version` then
 says `search kernels: native`; `PCBROUTE_NATIVE=0` switches them off for a run.
 
@@ -88,7 +81,7 @@ pcb-router itself runs in any python (a venv is fine); only its board scripts ru
 Flatpak KiCad's python can't be reached from outside the sandbox: use the distribution's package or the
 AppImage.
 
-### 1. As a Claude Code plugin (after the first release)
+### 1. As a Claude Code plugin
 
 ```
 /plugin marketplace add embeddedci-com/pcb-router
@@ -110,8 +103,8 @@ under that folder.
 Claude Code:
 
 ```
-claude mcp add pcb-router -- pcb-router mcp             # today, with the git install above
-claude mcp add pcb-router -- uvx pcb-router mcp         # after the first release, no install needed
+claude mcp add pcb-router -- uvx pcb-router mcp         # no install needed
+claude mcp add pcb-router -- pcb-router mcp             # or with pcb-router installed (above)
 ```
 
 Claude Desktop (`claude_desktop_config.json`), or any client that takes the same JSON:
@@ -127,8 +120,8 @@ Claude Desktop (`claude_desktop_config.json`), or any client that takes the same
 }
 ```
 
-That is after the first release; today use `"command": "pcb-router", "args": ["mcp", "--root", ...]` with
-the full path of the `pcb-router` from the git install (an app started from the Dock has a short PATH).
+With pcb-router installed instead, use `"command": "pcb-router", "args": ["mcp", "--root", ...]` with the
+full path of the `pcb-router` (an app started from the Dock has a short PATH, and may not find `uvx` either).
 Other clients: command `pcb-router` with argument `mcp`, transport stdio. If KiCad is not where it installs,
 add `"env": {"KICAD_PYTHON": "...", "KICAD_CLI": "..."}`.
 
