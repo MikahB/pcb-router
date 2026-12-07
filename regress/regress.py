@@ -65,7 +65,7 @@ def load_cases(dirs):
     cases = []
     for d in dirs:
         for p in sorted(glob.glob(os.path.join(d, '*.json'))):
-            if os.path.basename(p) == 'baseline.json':
+            if os.path.basename(p).startswith('baseline'):
                 continue
             c = json.load(open(p))
             c.setdefault('name', os.path.splitext(os.path.basename(p))[0])
@@ -111,10 +111,13 @@ def fetch(case, log=print):
     """the case's original files in the cache (downloaded once per commit); returns the folder"""
     src = case['source']
     if 'repo' in src:               # a local git checkout (a private repo): the files at the pinned commit
-        repo = _expand(src['repo'])
-        d = os.path.join(CACHE, 'local__%s__%s' % (os.path.basename(repo.rstrip('/')), src['commit'][:12]))
+        repo = os.path.join(case['_dir'], _expand(src['repo']))     # relative to the case file's folder
+        d = os.path.join(CACHE, 'local__%s__%s' % (os.path.basename(os.path.realpath(repo)), src['commit'][:12]))
         base = os.path.dirname(src['path'])
-        for f in [src['path']] + [os.path.join(base, x) for x in src.get('extra', [])]:
+        stem = os.path.splitext(src['path'])[0]
+        extra = [stem + '.kicad_pro', stem + '.kicad_dru'] + [os.path.join(base, x) for x in src.get('extra', [])] + \
+            ([src['route_json']] if src.get('route_json') else [])
+        for f in [src['path']] + extra:
             dst = os.path.join(d, f)
             if os.path.exists(dst):
                 continue
@@ -137,10 +140,12 @@ def fetch(case, log=print):
     owner, repo = m.groups()
     d = os.path.join(CACHE, '%s__%s__%s' % (owner, repo, src['commit'][:12]))
     base = os.path.dirname(src['path'])
-    files = [src['path']] + [os.path.join(base, f) if '/' not in f else f for f in src.get('extra', [])]
+    stem = os.path.splitext(src['path'])[0]
+    files = [src['path'], stem + '.kicad_pro', stem + '.kicad_dru'] + [os.path.join(base, f) for f in src.get('extra', [])] + \
+        ([src['route_json']] if src.get('route_json') else [])
     for f in files:
         dst = os.path.join(d, f)
-        if os.path.exists(dst):
+        if os.path.exists(dst) or os.path.exists(dst + '.missing'):
             continue
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         url = 'https://raw.githubusercontent.com/%s/%s/%s/%s' % (owner, repo, src['commit'], urllib.request.quote(f))
@@ -149,9 +154,9 @@ def fetch(case, log=print):
             with urllib.request.urlopen(url, timeout=120) as r, open(dst + '.part', 'wb') as o:
                 shutil.copyfileobj(r, o)
         except Exception as e:
-            if f == src['path'] or not f.endswith(('.kicad_dru', '.kicad_pro')):
+            if f == src['path'] or not f.endswith(('.kicad_dru', '.kicad_pro', '.pro')):
                 raise RuntimeError('%s: could not fetch %s: %s' % (case['name'], url, e))
-            log('  (no %s: %s)' % (f, e)); continue
+            log('  (no %s: %s)' % (f, e)); open(dst + '.missing', 'w').close(); continue
         os.replace(dst + '.part', dst)
     pcb = os.path.join(d, src['path'])
     if src.get('sha256') and _sha256(pcb) != src['sha256']:
@@ -217,6 +222,12 @@ def prepare(case, wd, log=print):
     route = dict(BASE_ROUTE)
     if not pro:
         route.pop('project')
+    rf = case['source'].get('route_json')            # the board's own route.json (in the same repo, at the same commit)
+    if rf:
+        own = json.load(open(os.path.join(os.path.dirname(pcb), os.path.relpath(rf, os.path.dirname(case['source']['path'])))))
+        for k in ('board', 'project', 'out', 'cache', 'comment'):
+            own.pop(k, None)
+        route.update(own)
     route.update(case.get('route', {}))
     json.dump(route, open(os.path.join(wd, 'route.json'), 'w'), indent=1)
     log('  stripped: %s' % ', '.join('%s %d' % kv for kv in sorted(n.items())))
@@ -492,8 +503,11 @@ def table(results, baselines, vers):
 
 
 # ------------------------------------------------------------------------------------------------ main
+BASELINE = ['baseline.json']        # --baseline: another file name, e.g. baseline-ci.json for the GitHub runner
+
+
 def baseline_path(d):
-    return os.path.join(d, 'baseline.json')
+    return os.path.join(d, BASELINE[0])
 
 
 def load_baseline(d):
@@ -515,10 +529,18 @@ def main(argv=None):
     ap.add_argument('--router', default=None, help='the pcb-router command (default: python -m pcbroute), e.g. "pcb-router" '
                     'for the installed one')
     ap.add_argument('--update-baseline', action='store_true', help='write this run\'s metrics as the new baseline')
+    ap.add_argument('--baseline', default='baseline.json', help='the baseline file name in each cases folder (default '
+                    'baseline.json, the Mac run; the GitHub workflow uses baseline-ci.json)')
+    ap.add_argument('--ignore', default='', help='comma-separated metrics not to compare, e.g. runtime_s on another machine')
     ap.add_argument('--no-reference', action='store_true', help='skip the original routing\'s metrics')
     ap.add_argument('board', nargs='?', help='strip: the board to strip (writes <board>.stripped.kicad_pcb)')
     a = ap.parse_args(argv)
 
+    BASELINE[0] = a.baseline
+    for k in filter(None, a.ignore.split(',')):
+        if k not in TOLERANCES:
+            sys.exit('--ignore: unknown metric %s (%s)' % (k, ', '.join(TOLERANCES)))
+        LOWER_IS_BETTER.remove(k)
     if a.cmd == 'strip':
         text, n = strip(open(a.board, encoding='utf-8').read())
         out = os.path.splitext(a.board)[0] + '.stripped.kicad_pcb'
