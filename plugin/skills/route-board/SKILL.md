@@ -10,6 +10,11 @@ what is in the user's head and constraints files: which FPGA pins may move, whic
 clock-capable pins, which layers a bus may use. Your job is to get that from the user and their files,
 write the config, run the router, and report honestly what it did and what is left.
 
+The tools named here (`detect`, `plan`, `run`, ...) come from pcb-router's MCP server. If you don't have
+them, the server isn't added yet: tell the user so and point them to "How to use it" in the README
+(https://github.com/embeddedci-com/pcb-router#how-to-use-it), which has the line for their client. Don't
+install anything yourself.
+
 KiCad 10 must be installed. If a tool says KiCad was not found or is too old, tell the user that, with the
 message; don't work around it.
 

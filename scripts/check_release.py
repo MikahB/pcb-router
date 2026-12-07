@@ -1,6 +1,6 @@
 """Fail unless everything that names the release version agrees: pyproject.toml, server.json (both
 versions), a CHANGELOG.md heading, and the Claude Code plugin (plugin/: both launchers pin pcb-router==<version>,
-.claude-plugin/plugin.json has it as semver, 0.1.0a1 -> 0.1.0-alpha.1). Given a tag (v0.1.0a1), it must be v + that version.
+.claude-plugin/plugin.json has it as semver, 0.1.0a1 -> 0.1.0-alpha.1; directory-plugin/ too, with the same skill). Given a tag (v0.1.0a1), it must be v + that version.
 
     python scripts/check_release.py            # the files agree with each other
     python scripts/check_release.py v0.1.0a1   # ... and with the tag
@@ -35,6 +35,19 @@ semver = m.group(1) + ('-%s.%s' % ({'a': 'alpha', 'b': 'beta', 'rc': 'rc'}[m.gro
 plugin = json.loads((root / 'plugin/.claude-plugin/plugin.json').read_text())['version']
 if plugin != semver:
     bad.append('plugin/.claude-plugin/plugin.json version %s, expected %s (pyproject.toml %s)' % (plugin, semver, version))
+# directory-plugin/: the same plugin for Anthropic's plugin directory, without the MCP server and its launchers
+# (the directory takes no local server or scripts from an unverified organization): same version, skill and icon
+dmf = json.loads((root / 'directory-plugin/.claude-plugin/plugin.json').read_text())
+if dmf['version'] != semver:
+    bad.append('directory-plugin/.claude-plugin/plugin.json version %s, expected %s' % (dmf['version'], semver))
+if {'mcpServers', 'userConfig', 'hooks'} & set(dmf):
+    bad.append('directory-plugin/.claude-plugin/plugin.json must not have mcpServers, userConfig or hooks')
+dfiles = sorted(str(f.relative_to(root / 'directory-plugin')) for f in (root / 'directory-plugin').rglob('*') if f.is_file())
+if dfiles != ['.claude-plugin/icon.png', '.claude-plugin/plugin.json', 'skills/route-board/SKILL.md']:
+    bad.append('directory-plugin/ holds %s: only the manifest, the icon and the skill' % dfiles)
+for f in ('skills/route-board/SKILL.md', '.claude-plugin/icon.png'):
+    if (root / 'plugin' / f).read_bytes() != (root / 'directory-plugin' / f).read_bytes():
+        bad.append('directory-plugin/%s differs from plugin/%s: copy it over' % (f, f))
 market = json.loads((root / '.claude-plugin/marketplace.json').read_text())
 if [p['source'] for p in market['plugins']] != ['./plugin']:
     bad.append('.claude-plugin/marketplace.json must list the one plugin in ./plugin')
