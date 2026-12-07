@@ -393,10 +393,10 @@ def main():
             n = t.GetNetname(); cls(n)
             for c in copper(t):
                 if c[0] == 'via':
-                    vi.append({'net': n, 'x': round(c[1], 4), 'y': round(c[2], 4), 'r': round(c[3], 4)})
+                    vi.append({'net': n, 'x': round(c[1], 4), 'y': round(c[2], 4), 'r': round(c[3], 4), 'id': t.m_Uuid.AsString()})
                 else:
                     tr.append({'net': n, 'layer': c[5], 'a': [round(v, 4) for v in c[1]], 'b': [round(v, 4) for v in c[2]],
-                               'w': round(2 * c[3], 4)})
+                               'w': round(2 * c[3], 4), 'id': t.m_Uuid.AsString(), 'arc': t.Type() == pcbnew.PCB_ARC_T})
         fps, pads, silk = [], [], []
         SILK = {pcbnew.F_SilkS: 'F', pcbnew.B_SilkS: 'B'}
 

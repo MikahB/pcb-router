@@ -632,6 +632,35 @@ def dangling_ids(r):
             if it.get('uuid') and item(it)['net'] not in open_nets]
 
 
+def tidy_stubs(cfg, cur, d, added, report):
+    """track hygiene (stubs.py) on the routed board, kept only when KiCad's DRC is no worse: tracks that end in a
+    pour or nowhere, ends beside a pad, short leftovers, collinear runs. Returns (board, drc summary)"""
+    from .boardedit import stubs, EditError
+    nxt = os.path.join(cfg['out'], 'routed_tidy.kicad_pcb')
+    for x in (nxt, os.path.splitext(nxt)[0] + '.kicad_pro'):
+        if os.path.exists(x):
+            os.remove(x)
+    try:
+        r = stubs(cur, nxt, cfg)
+    except EditError as e:
+        log('stubs: %s' % e); return cur, d
+    n = {k: len(r[k]) for k in ('stubs', 'short', 'snapped', 'merged', 'kept')}
+    if r.get('refused'):
+        log('stubs: not kept, the DRC got worse (%s)' % ', '.join(r['refused']))
+        return cur, d
+    if not r.get('out'):
+        return cur, d
+    copy_project(cfg, nxt)
+    d2 = drc_summary(cfg, nxt, added)
+    log('stubs: %d removed (%d into a pour), %d ends to a pad centre, %d short pieces, %d joints merged; %d kept: %s' % (
+        n['stubs'], sum(1 for x in r['stubs'] if x['why'] == 'pour'), n['snapped'], n['short'], n['merged'], n['kept'], short(d2)))
+    for x in r['kept']:
+        log('  stubs kept %s %s %s-%s: %s' % (x['net'], x['layer'], x['a'], x['b'], x['why']))
+    report['stubs'] = dict(n, kept_list=r['kept'])
+    report['rounds'].append({'board': nxt, 'drc': d2, 'dangling': [], 'cleanup': True})
+    return nxt, d2
+
+
 def cleanup(cfg, cur, d, added, report, tries=5, prefix='routed_clean'):
     """the last tidy-up: duplicate tracks, then every track and via KiCad calls dangling, until none is left (a
     removed via can leave its stub dangling). Kept only when no net gets less connected and no other violation
@@ -966,6 +995,8 @@ def run(cfg, a):
             checkpoint('plain', rounds)
     if step not in ('cleanup', 'straighten') and d is not None and cfg.get('finish', {}).get('cleanup', True):
         cur, d = cleanup(cfg, cur, d, added, report)
+        if cfg.get('finish', {}).get('stubs', True) is not False:
+            cur, d = tidy_stubs(cfg, cur, d, added, report)
         if rounds:
             checkpoint('cleanup', rounds)
     if step != 'straighten' and d is not None and cfg.get('finish', {}).get('straighten'):
@@ -1093,6 +1124,11 @@ def report_md(rep):
                   st['nets_changed'], b['segments'], f['segments'], b['shorter_than_0.1mm'], f['shorter_than_0.1mm'],
                   b['length_mm'], f['length_mm'], b['vias'], f['vias'],
                   '; put back by DRC: ' + ', '.join(sorted(n.split('/')[-1] for n in st['kept_back'])) if st['kept_back'] else '')]
+    st = rep.get('stubs')
+    if st:
+        L += ['', '## Track stubs', '', '%d stubs removed (tracks that ended in a pour or nowhere), %d ends extended to a pad '
+              'centre, %d short pieces removed, %d joints merged.' % (st['stubs'], st['snapped'], st['short'], st['merged'])]
+        L += ['- kept %s %s %s-%s: %s' % (x['net'], x['layer'], x['a'], x['b'], x['why']) for x in st['kept_list']]
     g = rep.get('gate')
     if g:
         L += ['', '## DRC gate', '', 'Passed.' if g['passed'] else 'FAILED (exit code %d):' % g['exit_code']]

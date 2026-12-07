@@ -34,7 +34,7 @@ def add_parsers(sub):
     add_edit_parsers(sub)
 
 
-EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'drc-gate', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
+EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'drc-gate', 'stubs', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
 
 
 def _xy(s):
@@ -78,6 +78,11 @@ def add_edit_parsers(sub):
     s = sub.add_parser('drc-gate', help='KiCad DRC as the post-route gate: the project\'s checks and the strict profile '
                        '(the checks a project may turn off, back on); exit 3 when it fails (read-only)')
     common(s, out=False)
+    s = sub.add_parser('stubs', help='write a copy of the board with its track stubs tidied: tracks that end in a pour or '
+                       'nowhere removed, ends beside a pad extended to its centre, short leftovers removed, runs merged')
+    common(s)
+    s.add_argument('--dry-run', action='store_true', help='list what would change, write nothing')
+    s.add_argument('--no-drc', action='store_true', help='keep the result without comparing KiCad\'s DRC before and after')
     s = sub.add_parser('fence', help='write a copy of the board with ground via fences along the RF tracks')
     common(s)
     s.add_argument('--rules', help='a JSON file with the "layout_rules" (instead of, or on top of, the --config ones)')
@@ -180,6 +185,27 @@ def _print_edit(cmd, r, as_json):
         if r.get('strict') is not None:
             print('strict profile: ' + (', '.join('%s %d' % kv for kv in sorted(r['strict'].items())) or 'clean'))
         return
+    if cmd == 'stubs':
+        print('%d stubs removed (%d into a pour, %d open), %d ends extended to a pad centre, %d short leftovers removed, '
+              '%d joints merged; %d kept' % (len(r['stubs']), sum(1 for x in r['stubs'] if x['why'] == 'pour'),
+                                             sum(1 for x in r['stubs'] if x['why'] == 'open'), len(r['snapped']),
+                                             len(r['short']), len(r['merged']), len(r['kept'])))
+        for x in r['stubs'] + r['short']:
+            print('  removed %-6s %-24s %s %.3f,%.3f-%.3f,%.3f' % (x['why'], x['net'].split('/')[-1], x['layer'], x['a'][0], x['a'][1],
+                                                                x['b'][0], x['b'][1]))
+        for x in r['snapped']:
+            print('  extended %-24s %s end %.3f,%.3f to the centre of %s (%.3f mm off)' % (
+                x['net'].split('/')[-1], x['layer'], x['end'][0], x['end'][1], x['pad'], x['off']))
+        for x in r['kept']:
+            print('  kept     %-24s %s %.3f,%.3f-%.3f,%.3f: %s' % (x['net'].split('/')[-1], x['layer'], x['a'][0], x['a'][1],
+                                                                 x['b'][0], x['b'][1], x['why']))
+        if r.get('refused'):
+            print('not written: the DRC got worse (%s)' % ', '.join(r['refused']))
+        elif r.get('out'):
+            print('written: %s%s' % (r['out'], '; unconnected %d -> %d' % tuple(r['unconnected']) if r.get('unconnected') else ''))
+        else:
+            print('(dry run: nothing written)' if r['remove'] or r['add'] else 'nothing to tidy')
+        return
     if cmd == 'fence':
         print('%d fence vias (%s, via %.2f/%.2f) along %d RF nets; %d spots refused (copper, holes, edge)%s' % (
             len(r['vias']), r['net'], r['via'][0], r['via'][1], len(r['nets']), r['refused'],
@@ -266,6 +292,8 @@ def dispatch_edit(a):
                 r = E.layout_check(a.board, cfg=cfg)
             else:
                 r = E.fence(a.board, None if a.dry_run else a.out, cfg=cfg)
+        elif a.cmd == 'stubs':
+            r = E.stubs(a.board, None if a.dry_run else a.out, cfg=cfg, check_drc=not a.no_drc)
         elif a.cmd == 'drc-gate':
             r = E.drc_gate(a.board, cfg=cfg)
         elif a.cmd == 'rip-drc':

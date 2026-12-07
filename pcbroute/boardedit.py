@@ -359,6 +359,43 @@ def _extract(board, cfg=None):
     return b
 
 
+def stubs(board, out=None, cfg=None, check_drc=True):
+    """track hygiene (stubs.py): pour stubs and open ends removed, ends beside a small pad extended to its centre,
+    short leftovers removed, collinear runs merged. With out: written to a copy (zones refilled), and kept only
+    when KiCad's DRC finds nothing more unconnected and no new violation (besides fewer dangling tracks)"""
+    from . import stubs as ST
+    if out:
+        check_paths(board, out)
+    res = ST.plan(layout_facts(board, cfg), cfg)
+    res['board'] = board
+    if not out or not (res['remove'] or res['add']):
+        return res
+    project = _project(board, cfg)
+    _copy_rules(board, out, project)
+    _run('straighten_apply', {'board': board, 'out': out, 'remove': res['remove'], 'add': res['add']}, cfg)
+    res['out'] = out
+    if check_drc:
+        from . import kicad as K
+        from .drc import STRICT, drc
+        cli = K.require_cli(cfg or {})
+        d0, d1 = drc(board, project, cli, force=STRICT), drc(out, project, cli, force=STRICT)
+        if d0 is not None and d1 is not None:
+            hard = lambda v: {k: n for k, n in v.items() if not k.startswith(SKIP_TYPES)}
+            worse = [k for k, n in hard(d1['violations']).items() if n > hard(d0['violations']).get(k, 0)]
+            if len(d1['unconnected']) > len(d0['unconnected']):
+                worse.append('unconnected %d -> %d' % (len(d0['unconnected']), len(d1['unconnected'])))
+            res['drc_before'], res['drc_after'] = d0['violations'], d1['violations']
+            res['unconnected'] = [len(d0['unconnected']), len(d1['unconnected'])]
+            if worse:
+                os.remove(out)
+                res['out'] = None
+                res['refused'] = worse
+                return res
+    _record(out, 'stubs', {'board': board, 'out': out}, {k: len(v) for k, v in res.items()
+                                                       if k in ('remove', 'add', 'stubs', 'kept', 'snapped', 'short', 'merged')})
+    return res
+
+
 def drc_gate(board, cfg=None):
     """the DRC gate (quality.gate) on any board: KiCad's DRC as the project sets it and with the strict profile"""
     from . import kicad
