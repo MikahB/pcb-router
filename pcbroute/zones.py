@@ -133,9 +133,24 @@ def cleanup_of(cfg):
     return c
 
 
+def rf_pads_of(cfg):
+    """layout_rules.pads.fix (default true once layout_rules is set): the working copy connects the ground pads of
+    RF parts (a pad on an RF-class net) solid to the zones, where the pad and its footprint inherit the zone's setting.
+    -> {'classes': regex, 'ground': regex} or None"""
+    if not cfg.get('layout_rules'):
+        return None
+    from . import layoutrules
+    S = layoutrules.settings(cfg)
+    if S is None or not S['pads'] or not S['pads'].get('fix', True) or S['pads'].get('want', 'solid') != 'solid':
+        return None
+    c = S['pads'].get('classes') or [S['rf_classes']]
+    c = [c] if isinstance(c, str) else list(c)
+    return {'classes': '|'.join('(?:%s)' % x for x in c), 'ground': S['ground']}
+
+
 def _stamp(cfg, src, zs):
     h = hashlib.sha1(open(src, 'rb').read())
-    h.update(json.dumps([zs, cleanup_of(cfg)], sort_keys=True).encode())
+    h.update(json.dumps([zs, cleanup_of(cfg), rf_pads_of(cfg)], sort_keys=True).encode())
     h.update(open(os.path.join(HERE, 'zones_kicad.py'), 'rb').read())
     return h.hexdigest()
 
@@ -145,7 +160,7 @@ def apply(cfg, src, dst, zs, kpy, log=print):
     import sys
     spec = os.path.join(cfg['out'], 'work.json')
     rep = os.path.join(cfg['out'], 'work-report.json')
-    json.dump({'zones': zs, 'cleanup': cleanup_of(cfg)}, open(spec, 'w'), indent=1)
+    json.dump({'zones': zs, 'cleanup': cleanup_of(cfg), 'rf_pads': rf_pads_of(cfg)}, open(spec, 'w'), indent=1)
     for p in (rep, dst):
         if os.path.exists(p):
             os.remove(p)
@@ -161,6 +176,9 @@ def apply(cfg, src, dst, zs, kpy, log=print):
     for v in out['dropped_vias']:
         log('%s: dropped a %s via at %.3f, %.3f (closer than hole-to-hole to another of its net, no track)' % (
             'cleanup' if v.get('zone') is None else 'zones', v['net'], v['x'], v['y']))
+    if out.get('rf_pads_solid'):
+        log('layout rules: %d ground pads of RF parts set to connect solid (%s)' % (
+            len(out['rf_pads_solid']), ', '.join(sorted({p.split('.')[0] for p in out['rf_pads_solid']}))))
     for v in out.get('close_vias_kept', []):
         log('cleanup: two %s vias at %.3f, %.3f and %.3f, %.3f are closer than hole-to-hole, both have tracks: kept' % (
             v['net'], v['a'][0], v['a'][1], v['b'][0], v['b'][1]))
@@ -178,7 +196,7 @@ def prepare(cfg, board_json_of, kpy, log=print, force=False):
     works on it (cfg['board']; cfg['input_board'] keeps the original). board_json_of(path): the board json of a
     board (to resolve the default priorities). Returns the report, or None when there is nothing to do."""
     zs_cfg = cfg.get('zones') or []
-    if not zs_cfg and not any(cleanup_of(cfg).values()):
+    if not zs_cfg and not any(cleanup_of(cfg).values()) and not rf_pads_of(cfg):
         return None
     src = cfg.get('input_board') or cfg['board']
     cfg['input_board'] = src
@@ -194,7 +212,7 @@ def prepare(cfg, board_json_of, kpy, log=print, force=False):
         open(sp, 'w').write(stamp)
     else:
         out = json.load(open(rep))
-    out['changed'] = bool(out['zones'] or out['dropped_vias'])
+    out['changed'] = bool(out['zones'] or out['dropped_vias'] or out.get('rf_pads_solid'))
     if out['changed']:
         cfg['board'] = dst
     return out

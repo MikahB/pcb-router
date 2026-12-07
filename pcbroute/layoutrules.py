@@ -497,6 +497,13 @@ def effective_connection(pad, fp_conn, zone_conn):
     return zone_conn
 
 
+def _holds(z, x, y):
+    if '_g' not in z:
+        z['_g'] = rings_poly(z['outline'])
+    from shapely.geometry import Point
+    return z['_g'].covers(Point(x, y))
+
+
 def check_pads(facts, S, cls, out):
     want = {'solid': 2, 'thermal': 1}.get(S['pads'].get('want', 'solid'), 2)
     sel = Sel(S['pads'].get('classes') or [S['rf_classes']], S['pads'].get('nets') or [])
@@ -511,12 +518,17 @@ def check_pads(facts, S, cls, out):
     for p in facts['pads']:
         if p['ref'] not in rf_refs or not gnd.search(p['net'] or ''):
             continue
-        zs = [z for L in p['layers'] for z in zones.get((p['net'], L), [])]
+        # per layer, the zone of the pad's net that holds it (the highest priority): KiCad uses its setting
+        zs = []
+        for L in p['layers']:
+            at = [z for z in zones.get((p['net'], L), []) if _holds(z, p['x'], p['y'])]
+            if at:
+                zs.append(max(at, key=lambda z: z['priority']))
         if not zs:
             continue
         n += 1
-        zc = max(z['pad_connection'] for z in zs)
-        e = effective_connection(p.get('zone_connection', -1), fpc.get(p['ref'], -1), zc)
+        es = {effective_connection(p.get('zone_connection', -1), fpc.get(p['ref'], -1), z['pad_connection']) for z in zs}
+        e = next((x for x in sorted(es) if x != want), want)
         if e != want:
             bad.setdefault(p['ref'], []).append((p['n'], ZC.get(e, str(e))))
     out['pads'] = {'checked': n, 'parts': sorted(rf_refs), 'bad': {r: v for r, v in sorted(bad.items())}}
@@ -575,9 +587,18 @@ def referenced_area(board, layer, planes):
     return unary_union(out) if out else None
 
 
-def router_rules(cfg, board, netclass, nets, layers):
-    """{net: [(layers, geometry, cost)]}: cost None for a hard keep-out. netclass(net) -> class name. layers: the
+def router_rules(cfg, board, netclass, nets, layers, width=None):
+    """{net: [(layers, geometry, cost)]}: cost None for a hard keep-out. netclass(net) -> class name, width(net) -> its
+    track width (the areas grow by half of it, so the copper keeps out, not only the centreline). layers: the
     stage's routing layers; board['layers']: the whole stack"""
+    grown = {}
+
+    def grow(G, n):
+        h = round((width(n) if width else 0.1) / 2 + 0.01, 3)
+        k = (id(G), h)
+        if k not in grown:
+            grown[k] = (G, G.buffer(h, 8))      # G kept alive: its id stays unique while the cache lives
+        return grown[k][1]
     S = settings(cfg)
     if S is None:
         return {}
@@ -599,7 +620,7 @@ def router_rules(cfg, board, netclass, nets, layers):
                 continue
             if any(G.contains(Point(x, y)) for x, y in pads_of.get(n, [])):
                 continue          # its own pads are inside: it has to go in (layout-check names the part)
-            out.setdefault(n, []).append((tuple(lays), G, None if hard else r['cost']))
+            out.setdefault(n, []).append((tuple(lays), grow(G, n), None if hard else r['cost']))
     outline = rings_poly(board.get('outline'))
     for rule in S['reference']:
         if rule['mode'] not in ('require', 'prefer'):
@@ -628,7 +649,7 @@ def router_rules(cfg, board, netclass, nets, layers):
         for n in mine:
             own = unary_union([Point(x, y).buffer(max(rule['own_margin'], 0.5) + 0.5) for x, y in pads_of.get(n, [])] or [Polygon()])
             for L in layers:
-                g = bad[L].difference(own)
+                g = grow(bad[L], n).difference(own)
                 if not g.is_empty:
                     out.setdefault(n, []).append(((L,), g, cost))
     F = S['fence']

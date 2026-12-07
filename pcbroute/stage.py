@@ -339,7 +339,8 @@ class Ctx:
         if not self.cfg.get('layout_rules'):
             return
         from .layoutrules import router_rules
-        rr = router_rules(self.cfg, self.board, self.R.netclass, list(self.nets), list(self.r.layers))
+        rr = router_rules(self.cfg, self.board, self.R.netclass, list(self.nets), list(self.r.layers),
+                          width=lambda n: self.r.netw.get(n) or self.R.width(n))
         if rr:
             self.r.set_net_rules(rr)
             log('  layout rules: %d nets kept out of %d areas' % (len(rr), len({id(g) for v in rr.values() for _, g, _ in v})))

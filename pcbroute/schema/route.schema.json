@@ -1404,7 +1404,7 @@
      "name": {"type": "string"},
      "clearance": {"type": "number", "minimum": 0, "description": "mm"},
      "min_width": {"type": "number", "minimum": 0, "description": "mm, the zone's minimum width"},
-     "drop_close_vias": {"type": "boolean", "description": "drop same-net vias inside the zone that are closer than hole-to-hole to another and have no track (default true)"}
+     "pad_connection": {"enum": ["solid", "thermal", "none"], "description": "how pads of the net connect to this zone (default: the template's)"}, "drop_close_vias": {"type": "boolean", "description": "drop same-net vias inside the zone that are closer than hole-to-hole to another and have no track (default true)"}
     }
    }
   },
