@@ -63,7 +63,8 @@ pins, and which layers the bus may use.
 | `placement` | slack 1.5, decap_slack 0.5 | where a moved part may go: each of its pads may end up at most `slack` mm further from the nearest other pad of its net than before (`decap_slack` for a capacitor on a power net, so a decap stays at its pin; ground pads don't count). `near: [{refs, to, max}]` keeps parts within `max` mm of another part, e.g. `{"refs": "^U3$", "to": "U1", "max": 12}` for a flash near its FPGA. The trade-off: looser limits find room more often, at the cost of longer traces and weaker decoupling |
 | `diagnose` | true | try each net still unconnected once more and say why it fails (report and PNGs) |
 | `decap` | true | after a run, check that every decoupling cap is still at the power pin it serves (report.md "Decoupling", `decap.json`; also `pcb-router decap-check`): `{"max_mm": 3, "bulk_mm": 8, "small_uf": 1}` and the regexes `cap_refs`, `ic_refs`, `choke_refs`, `ground`; `limits`: `[{"mm": 2, "nets": "1V3", "max_uf": 0.1}]`, a limit per supply, value (`max_uf`, `min_uf`) or ref, first match wins; `at_choke`: `"warn"` (a cap whose nearest supply pad is a choke or ferrite, past its limit from the IC pin, is a warning) or `"note"`; `false` turns it off |
-| `layout_rules` | none | rules for mixed-signal and RF boards per net class and region: keep-out regions, reference planes for single-ended fast nets, RF via fences, spacing between part groups, solid RF ground pads; see [Layout rules](#layout-rules) |
+| `layout_rules` | none | rules for mixed-signal and RF boards per net class and region: keep-out regions, reference planes for single-ended fast nets, RF via fences, spacing between part groups, solid RF ground pads, silkscreen, courtyards, U.FL mating clearance, track widths, diff pairs; see [Layout rules](#layout-rules) |
+| `drc_gate` | on | KiCad DRC after routing as a gate: our shorts, crossings, dangling copper and clearance errors fail the run (exit code 3); see [Layout rules](#layout-rules) |
 | `rip`, `moves` | none | manual changes to the input: `{"nets": [regex], "region": [x0, y0, x1, y1]}`, `{"ref": "C5", "dx": 0.5, "dy": 0, "rot": 90}` (`rot` optional, degrees, turned about the footprint origin before the shift) |
 | `parts` | | see below |
 | `buses` | | see below |
@@ -131,7 +132,10 @@ holds the details.
   "reference": [{"classes": ["AD_DATA"], "skip_parts": ["U1", "U2"], "mode": "require"}],
   "fence": {"pitch": 1.0, "reach": 1.0},
   "groups": {"sets": {"TX": {"refs": ["T3", "T4", "J9", "J10"]}, "RX": {"refs": ["T1", "T2", "J7", "J8"]}}, "min_gap": 5.0},
-  "pads": {"want": "solid"}
+  "pads": {"want": "solid"},
+  "courtyard": {"min_gap": 0.2},
+  "mating": {"keepout": 2.0, "max_height": 1.0},
+  "diff_pairs": {"per_class": {"PCIE_85": {"length_tol": 0.1}}}
 }
 ```
 
@@ -144,6 +148,17 @@ holds the details.
 | `fence` | on | a ground via fence along RF tracks (`classes`, `nets`; default the RF classes). Check: track length with no ground via within `reach` (1 mm) of its edge, outside the RF parts' outlines; flagged past `min_len` (1 mm). Routing (`reserve`, default true): other nets keep out of a strip along the RF copper already on the board, on every layer, so the fence has room. `pcb-router fence board.kicad_pcb out.kicad_pcb` writes a copy with the fence: a via of `net` (GND) every `pitch` mm on both sides, `gap` mm (at least the netclass clearance) from the track's edge, only where it keeps every clearance, lies in a ground fill, and has no ground via close by already. `via`: `[d, drill]`, default the board's. `false` turns it off |
 | `groups` | none | `sets`: named groups of parts (`refs`) and nets (`nets`, `classes`) that must stay apart, e.g. TX and RX. Copper of two sets closer than `min_gap` (5 mm) is an error with nothing between them and a warning with ground vias between |
 | `pads` | `{"want": "solid"}` | the ground pads of RF parts (a part with a pad on an RF net) connect solid to the zone that holds them (the highest priority there), not through thermal reliefs. The check flags the others. `fix` (default true): the router's working copy sets them solid where the pad and its footprint inherit the zone's setting. A setting made on purpose in the footprint is kept and still flagged. `false` turns it off |
+| `silk` | on | silkscreen text (references, values and board texts, visible ones): off the board or cut by its edge (error), over a solder mask opening (`mask`; the fab clips it), lower than `min_height` (0.8 mm) or thinner than `min_stroke` (0.15 mm). User-facing parts need a label: their reference on the silkscreen, or a board text within `label_reach` (3 mm). Which parts: references matching `label_refs` (J, P, CN, USB, SW, BTN, TP, LED, BT, K) and footprints matching `label_footprints` (LED, TestPoint, Button, Switch); `skip_refs` leaves some out. `false` turns it off |
+| `courtyard` | on | courtyards of parts on the same side that overlap (error). `min_gap` (mm, default 0): closer than this is a warning, and the courtyard fixer (`fix_courtyards`) moves a part this far clear when it has the room, else only clear. `missing`: a part without a courtyard is a warning |
+| `mating` | on | U.FL / MHF / I-PEX style connectors (`parts`, matched on value and footprint) need room for the plug and its extraction tool: a part on the same side within `keepout` (2 mm) of the connector's courtyard and taller than `max_height` (1 mm) is an error. The height comes from the part's `Height` field (also `Component Height`, `Max Height`), else its 3D model (STEP or VRML, found through `${KIPRJMOD}`, the environment, the KiCad install or `model_dirs`; the model's scale, rotation and offset applied), else an `H<mm>` in the model's or footprint's name. A part of unknown height that close is a warning (`unknown: "ignore"` drops it); `skip` (fiducials, mounting holes, test points) is never flagged |
+| `widths` | on | one track width per net: the width of its netclass (the class's diff-pair width for a pair net). Short segments (up to `neck_len`, 1 mm) that end at a pad of the net (within `neck_reach`, 0.5 mm) and are narrower are neck-downs and don't count. More than `max_changes` + 1 widths (default: one) is a warning, and so is one width that is not the class's. `skip_nets`, `skip_classes` leave nets out |
+| `diff_pairs` | on | pairs found by name (`pairs: "auto"`, endings `_P`/`_N` and `+`/`-`, or `suffixes`) or listed (`pairs: [["TXP", "TXN"], ...]`, names or regexes). Per pair: P and N lengths that differ by more than `length_tol` (0.5 mm) are an error; more than `max_uncoupled` (3 mm) of track that is not side by side at the class's diff-pair gap (within `gap_tol`, 0.03 mm) is a warning, with the gap the pair keeps instead; tracks away from the pads not at the class's pair width (`width_tol`) are a warning. `per_class` overrides any of these per netclass (`{"PCIE_85": {"length_tol": 0.1}}`); `gap`, `width` override the class's |
+
+`drc_gate` (top level) is KiCad's DRC on the routed board as a gate. The run fails (exit code 3,
+`exit_code`) when our copper caused a violation in `fail_on` (shorts, crossing tracks, dangling tracks
+and vias, clearances; the types are KiCad's). What is left open (unconnected items that are not
+zone-to-zone, the dangling ends of partial routes kept on purpose) is listed in report.md "DRC gate"
+and fails the run too with `"unconnected": true`. `"drc_gate": false` turns it off.
 
 Where the decoupling distance lives: `decap` above (`pcb-router decap-check`) checks placement, by
 value and supply with `decap.limits`. Run it after every placement change, the router's own moves

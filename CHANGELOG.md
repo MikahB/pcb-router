@@ -18,6 +18,14 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
     `pcb-router fence` adds the vias to a copy of the board;
   - `groups`: part groups (TX / RX) closer than `min_gap` with nothing between them;
   - `pads`: RF parts' ground pads connect solid. The working copy sets them solid.
+  - `silk`: silkscreen text off the board edge, over mask openings or too small, and user-facing parts
+    (connectors, LEDs, buttons, test points) with no label;
+  - `courtyard`: overlapping courtyards, and a `min_gap` that the courtyard fixer keeps when it has room;
+  - `mating`: tall parts next to a U.FL / MHF connector, with heights from a Height field or the 3D model;
+  - `widths`: one track width per net (its class's), neck-downs at pads aside;
+  - `diff_pairs`: length match, coupled length at the class gap, pair width.
+- `drc_gate`: KiCad's DRC on the routed board fails the run (exit code 3) on shorts, crossings, dangling
+  copper and clearance errors of ours; unconnected items too with `"unconnected": true`.
 - `decap`: `limits` per supply and value, and a cap at a choke or ferrite that is far from its IC pin is now
   a warning (`at_choke: "note"` for the old behaviour).
 - `zones[].pad_connection`.

@@ -590,8 +590,10 @@ def layout_check(board: str, config: str | None = None, rules: dict | None = Non
     region does not allow (RF end, analog corner: allow_classes / allow_nets), stretches of single-ended fast nets
     with no ground on the layers next to them and the plane edges they cross (reference), RF track with no ground via
     close by (fence), part groups closer than min_gap with nothing between them (groups: TX / RX), RF parts' ground
-    pads on thermal reliefs (pads). flags: one per finding, with a location. pcb-router docs config, section Layout
-    rules."""
+    pads on thermal reliefs (pads), silkscreen off the edge / over pads / too small / missing on user-facing parts
+    (silk), courtyard overlaps (courtyard), tall parts next to U.FL connectors (mating), more than one track width
+    per net (widths), diff pairs not length matched or not coupled (diff_pairs). flags: one per finding, with a
+    location. pcb-router docs config, section Layout rules."""
     from . import boardedit as E
     cfg = json.load(open(_path(config, 'config'))) if config else {}
     if rules:
