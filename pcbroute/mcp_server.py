@@ -52,6 +52,11 @@ about swaps and part moves: they change the design. The result is a draft: the u
 their own DRC in KiCad before ordering."""
 
 mcp = FastMCP('pcb-router', instructions=INSTRUCTIONS, website_url='https://github.com/embeddedci-com/pcb-router')
+try:                                        # FastMCP takes no version; without one clients see the MCP SDK's
+    from importlib.metadata import version as _version
+    mcp._mcp_server.version = _version('pcb-router')
+except Exception:
+    pass
 
 ROOTS = []          # allowed folders (pcb-router mcp --root); empty: anywhere
 RUNS = {}           # config path -> {'proc': Popen, ...} for runs this server started

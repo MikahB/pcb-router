@@ -61,6 +61,12 @@ def test_tools_and_resources_are_listed():
     assert '# The route config' in list(text)[0].content
 
 
+def test_server_reports_pcb_router_version():
+    # clients show serverInfo.version: pcb-router's own, not the MCP SDK's
+    from importlib.metadata import version
+    assert M.mcp._mcp_server.version == version('pcb-router')
+
+
 def test_report_pin_map_and_net(finished):
     rep = _json(_call('get_report', config=str(finished)))
     assert rep['unconnected_after'] == 3 and rep['not_zone_to_zone_after'] == 1

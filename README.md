@@ -38,8 +38,8 @@ What to expect from 0.1:
 - It plans BGA escapes, routes a bus between two BGAs on the inner layers with FPGA pin swaps, puts
   the BGA power balls on their planes, and finishes the rest in rounds, checked by KiCad's own DRC.
 - **The result is a draft, and on a dense board it is not finished.** The example board
-  ([`examples/fpga-adc/`](https://github.com/embeddedci-com/pcb-router/blob/main/examples/fpga-adc/)) goes from 158 unconnected items to 1 to 3 (plus
-  about 9 zone-to-zone items) in 3 to 4 minutes; runs differ a little. A dense 8-layer board with two
+  ([`examples/fpga-adc/`](https://github.com/embeddedci-com/pcb-router/blob/main/examples/fpga-adc/)) goes from 158 unconnected items to a few (2 in
+  our last run) in about 15 minutes on a 14-core Mac; runs differ a little. A dense 8-layer board with two
   BGAs ends at about 13 to 24 unconnected items after an hour or more. Finish those by hand in KiCad;
   `report.md` says per net why it is still open.
 - The copper it adds has no KiCad violations in our runs (each round's DRC splits the router's own

@@ -9,16 +9,16 @@ cd examples/fpga-adc
 pcb-router detect board.kicad_pcb     # the BGAs, banks and the bus it finds
 pcb-router check route.json
 pcb-router explain route.json         # the stages it will run
-pcb-router run route.json             # a few minutes; writes route-out/
+pcb-router run route.json             # about 15 minutes; writes route-out/
 ```
 
 `route.json` routes the bus on In2/In5, lets bank 34 of the FPGA swap pins (clock nets only on
 clock-capable pins), fans out both BGAs, puts the power balls on their planes, and finishes the rest
 in three rounds with KiCad's DRC in between.
 
-What to expect (KiCad 10.0.5, macOS, `--jobs 6`, 3 to 4 minutes): 158 unconnected items before, 10 or 11
-after, of which 1 to 3 are not zone-to-zone (power pads; the diagnosis says why), and no KiCad violation from the
-copper the router added. The bus stage swaps most of the 20 bus nets inside bank 34: the end of the run says so.
+What to expect (pcb-router 0.1.0a1 from PyPI, KiCad 10.0.8, macOS, 14 cores, about 15 minutes; fewer cores take
+longer): 158 unconnected items before, a few after (2 in our last run: a PCIe net walled in at the FPGA and a
+power pad; the diagnosis says why), and no KiCad violation from the copper the router added. The bus stage swaps most of the 20 bus nets inside bank 34: the end of the run says so.
 The silkscreen and thermal-relief warnings in the report were on the board before. `route-out/report.md` has the numbers per stage and round,
 `route-out/routed.kicad_pcb` the result, `route-out/assign.json` the pin swaps to carry back to the
 FPGA constraints.
