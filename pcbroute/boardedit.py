@@ -150,6 +150,28 @@ def layout_check(board, cfg=None):
     return res
 
 
+def em_check(board, cfg=None, nets=None):
+    """the electrical report of a board (pcbroute/emaware.py): impedance, worst crosstalk and its aggressor, R,
+    return-path breaks and loop area of every net of an `electrical` class, and of the nets matching `nets`.
+    read-only"""
+    from . import emaware, emodel
+    from .nets import configure
+    if not os.path.exists(board):
+        raise EditError('board not found: %s' % board)
+    s = emaware.settings(cfg) or emaware.settings({'electrical': {'classes': []}})
+    b = _extract(board, cfg)
+    configure((cfg or {}).get('power_nets'), b)
+    rules = None
+    pro = os.path.splitext(board)[0] + '.kicad_pro'
+    if os.path.exists(pro):
+        from .rules import Rules
+        rules = Rules(pro)
+    via = (cfg or {}).get('via') or [0.35, 0.2]
+    res = emaware.check_board(b, emodel.read_stackup(board), s, rules, nets, via_drill=via[1])
+    res['board'] = board
+    return res
+
+
 def dfm(board, cfg=None):
     """the assembly DFM report (hygiene.dfm): pad gaps, vias near and in pads, tall parts at connectors, courtyards,
     fiducials, paste on exposed pads, by impact. read-only"""

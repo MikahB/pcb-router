@@ -156,6 +156,27 @@ def impedance(cfg, st, net):
 from .neck import width as neck_width, split as neck_split
 
 
+_STACKS = {}
+
+
+def electrical(cfg, stage, rules, router, board, nets):
+    """the electrical loop of a stage (emaware.Loop: costs, widths, rip-up over budget), None when the config
+    has no `electrical` or the stage sets `"electrical": false`"""
+    from . import emaware, emodel
+    s = emaware.settings(cfg)
+    if s is None or stage.get('electrical', True) is False:
+        return None
+    b = cfg.get('board')
+    if b not in _STACKS:
+        try:
+            _STACKS[b] = emodel.read_stackup(b)
+        except (OSError, TypeError):
+            _STACKS[b] = emodel.default_stackup(board['layers'])
+    loop = emaware.Loop(router, board, _STACKS[b], s, emaware.Classes(s, rules), power_net, nets)
+    router.net_cost = loop.cost; router.em = loop
+    return loop
+
+
 def seg_w(res, n, L):
     """width of a stage result's track of net n on layer L"""
     return res.get('wl', {}).get(n, {}).get(L) or res['w'].get(n, 0.1)
@@ -285,6 +306,7 @@ class Ctx:
             self.r.set_layer_dirs(ld, stage.get('layer_dir_cost', cfg.get('layer_dir_cost', 0.5)))
         if cfg.get('cache', True) and cfg.get('out'):
             self.r.load_cache(os.path.join(cfg['out'], 'cache'))     # routes that failed in earlier runs (exact keys)
+        self.em = electrical(cfg, stage, self.R, self.r, board, self.nets)       # None without `electrical`
         vre = stage.get('vias', 'none')
         for n in self.nets:
             allowv = vre == 'all' or (isinstance(vre, list) and any(re.search(x, n) for x in vre))
@@ -294,7 +316,11 @@ class Ctx:
             for rx, ls in list(cfg.get('net_layers', {}).items()) + list(stage.get('net_layers', {}).items()):
                 if re.search(rx, n):
                     lay = ls
-            self.r.set_net(n, stage.get('width') or self.R.width(n), lay, allowv, impedance(cfg, stage, n)[0])
+            wl = impedance(cfg, stage, n)[0]
+            if not wl and self.em is not None:
+                from .emaware import layer_widths
+                wl = layer_widths(self.em.s, self.em.cl, self.em.planes, n, lay)
+            self.r.set_net(n, stage.get('width') or self.R.width(n), lay, allowv, wl)
         self.r.viacost = stage.get('viacost', 6.0)
         self.r.astar_w = stage.get('astar_weight', cfg.get('astar_weight', 1.5))
         for poly in stage.get('novia', []):
