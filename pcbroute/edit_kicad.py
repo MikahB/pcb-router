@@ -430,6 +430,20 @@ def main():
                                      round(T(bb.GetRight()) + e, 4), round(T(bb.GetBottom()) + e, 4)]])
             return res
 
+        def pad_poly(p):
+            """the pad's copper outline on its first copper layer (rings), None if KiCad can't give it"""
+            for L in (pcbnew.F_Cu, pcbnew.B_Cu) + tuple(b.GetLayerID(x) for x in cu):
+                if p.IsOnLayer(L):
+                    try:
+                        try:
+                            ps = p.GetEffectivePolygon(L, pcbnew.ERROR_INSIDE)
+                        except TypeError:
+                            ps = p.GetEffectivePolygon(pcbnew.ERROR_INSIDE)
+                        return rings(ps)
+                    except Exception:
+                        return None
+            return None
+
         def crtyd_rings(f):
             c = f.GetCourtyard(pcbnew.B_CrtYd if f.IsFlipped() else pcbnew.F_CrtYd)
             return rings(c) if c.OutlineCount() else []
@@ -468,7 +482,7 @@ def main():
                 pads.append({'ref': pr['ref'], 'n': pr['pad'], 'net': pr['net'], 'x': round(pr['x'], 4), 'y': round(pr['y'], 4),
                              'bbox': [round(v, 4) for v in pr['bbox']], 'through': pr['through'],
                              'layers': [L for L in cu if p.IsOnLayer(b.GetLayerID(L))],
-                             'zone_connection': int(p.GetLocalZoneConnection()), 'mask': mask_of(p)})
+                             'zone_connection': int(p.GetLocalZoneConnection()), 'mask': mask_of(p), 'poly': pad_poly(p)})
         for t in b.GetDrawings():
             if t.Type() in (pcbnew.PCB_TEXT_T, getattr(pcbnew, 'PCB_TEXTBOX_T', -1)):
                 s_ = silk_rec(t, None)

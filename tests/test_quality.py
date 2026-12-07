@@ -89,6 +89,38 @@ def test_courtyard_fixer_keeps_the_gap_when_there_is_room():
     assert mv and mv[0]['ref'] == 'R1'
 
 
+def test_pad_gap_by_net_and_allowed_overlaps():
+    # C148 next to J11: GND to GND 0.10 mm (review); R8 next to J11: +3V3 to GND 0.18 mm (assembly risk)
+    f = facts(footprints=[fp('J11', 5, 5, s=1.0), fp('C148', 6.8, 5, s=0.9), fp('R8', 5, 6.85, s=0.9), fp('C1', 12, 5),
+                          fp('C2', 13.5, 5), fp('FID1', 12.3, 3, fpid='Fiducial:Fiducial_1mm')],
+              min_clearance=0.1)
+    f['pads'] = [pad('J11', '2', 'GND', 5.75, 5, s=0.15), pad('C148', '2', 'GND', 6.0, 5, s=0.05),
+                 pad('J11', '3', 'GND', 5, 5.7, s=0.1), pad('R8', '1', '+3V3', 5, 6.0, s=0.1),
+                 pad('C1', '1', 'A', 12.4, 5, s=0.2), pad('C2', '', '', 12.65, 5, s=0.1, layers=()),   # paste-only
+                 pad('C1', '2', 'B', 12.3, 3.4, s=0.2), pad('FID1', '', '', 12.3, 3, s=0.3)]            # fiducial
+    res = run(f, courtyard={})
+    by = {tuple(g['refs']): g for g in res['courtyard']['pad_gaps']}
+    assert set(by) == {('C148', 'J11'), ('J11', 'R8')}
+    assert by[('C148', 'J11')]['same_net'] and not by[('J11', 'R8')]['same_net']
+    fl = {tuple(x['refs']): x for x in res['flags'] if x['rule'] == 'pad_gap'}
+    assert fl[('J11', 'R8')]['impact'] == 'assembly risk' and '+3V3' in fl[('J11', 'R8')]['text'] and 'GND' in fl[('J11', 'R8')]['text']
+    assert fl[('C148', 'J11')]['impact'] == 'review' and fl[('C148', 'J11')]['severity'] == 'warning'
+    ov = {tuple(x['refs']): x for x in only(res, 'courtyard') if 'overlap' in x['text']}
+    assert ov[('C148', 'J11')]['impact'] == 'review' and 'GND' in ov[('C148', 'J11')]['text']
+    assert ov[('J11', 'R8')]['impact'] == 'assembly risk'
+    res = run(f, courtyard={'allow': [['C148', 'J1[0-9]']], 'pad_gap': 0.15})
+    assert res['courtyard']['allowed'] == [['C148', 'J11']] and ['C148', 'J11'] not in res['courtyard']['overlaps']
+
+
+def test_report_groups_by_impact():
+    f = facts(footprints=[fp('J11', 5, 5, s=1.0), fp('R8', 5, 6.85, s=0.9)])
+    f['pads'] = [pad('J11', '3', 'GND', 5, 5.7, s=0.1), pad('R8', '1', '+3V3', 5, 6.0, s=0.1)]
+    f['silk'] = [text('U9', 'U9', 19.8, 5)]
+    L = LR.report_lines(run(f, silk={}, courtyard={}))
+    assert 'Assembly risk (2):' in L and 'Cosmetic or review (2):' in L
+    assert L.index('Assembly risk (2):') < L.index('Cosmetic or review (2):')
+
+
 # --- mating clearance ------------------------------------------------------------------------------------------------
 
 def test_tall_parts_next_to_a_ufl(tmp_path):

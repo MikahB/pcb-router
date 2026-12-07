@@ -165,6 +165,8 @@ def check(facts, cfg=None):
         check_pads(facts, S, cls, out)
     from . import quality
     quality.check(facts, S, cls, out)
+    for f in out['flags']:
+        f['impact'] = quality.impact(f)
     return out
 
 
@@ -579,11 +581,20 @@ def report_lines(res, max_lines=40):
     if res.get('diff_pairs'):
         L.append('Diff pairs: %d checked; skew (mm) / uncoupled (mm): %s' % (len(res['diff_pairs']), ', '.join(
             '%s %.2f/%.1f' % (_short(x['p']).rstrip('_P+'), x['skew'], x['uncoupled']) for x in res['diff_pairs'][:12])))
-    L.append('')
-    for f in fl[:max_lines]:
-        L.append('- %s[%s] %s' % ('' if f['severity'] == 'error' else '(warning) ', f['rule'], f['text']))
-    if len(fl) > max_lines:
-        L.append('- ... %d more (pcb-router layout-check --json)' % (len(fl) - max_lines))
+    from .quality import IMPACTS, IMPACT_NAMES, impact
+    by = {k: [f for f in fl if impact(f) == k] for k in IMPACTS}
+    L.append('By impact: %s.' % ', '.join('%s %d' % (IMPACT_NAMES[k].lower(), len(v)) for k, v in by.items()))
+    left = max_lines
+    for k in IMPACTS:
+        if not by[k]:
+            continue
+        L += ['', '%s (%d):' % (IMPACT_NAMES[k], len(by[k]))]
+        n = max(min(len(by[k]), left), min(len(by[k]), 10))
+        for f in by[k][:n]:
+            L.append('- %s[%s] %s' % ('' if f['severity'] == 'error' else '(warning) ', f['rule'], f['text']))
+        if len(by[k]) > n:
+            L.append('- ... %d more (pcb-router layout-check --json)' % (len(by[k]) - n))
+        left = max(0, left - n)
     return L
 
 

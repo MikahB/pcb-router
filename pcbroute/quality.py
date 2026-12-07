@@ -21,7 +21,7 @@ import numpy as np
 SILK = {'min_height': 0.8, 'min_stroke': 0.15, 'edge': True, 'mask': True, 'labels': True, 'label_reach': 3.0,
         'label_refs': r'^(J|P|CN|USB|SW|S|BTN|TP|LED|BT|K)\d', 'label_footprints': r'(?i)(LED|TestPoint|Button|Switch)',
         'skip_refs': []}
-COURTYARD = {'min_gap': 0.0, 'missing': True}
+COURTYARD = {'min_gap': 0.0, 'missing': True, 'allow': [], 'allow_refs': [], 'pad_gap': 0.2, 'same_net_gap': 0.2}
 MATING = {'parts': r'(?i)(U\.?FL|MHF|I-?PEX|W\.FL|AMC|IPX)', 'keepout': 2.0, 'max_height': 1.0, 'unknown': 'warn',
           'skip': r'(?i)(Fiducial|MountingHole|TestPoint|NetTie)', 'model_dirs': []}
 WIDTHS = {'max_changes': 0, 'neck_reach': 0.5, 'neck_len': 1.0, 'tol': 0.001, 'skip_nets': [], 'skip_classes': []}
@@ -49,6 +49,17 @@ def _flag(out, rule, sev, text, at=None, **kw):
         f['at'] = [round(at[0], 2), round(at[1], 2)]
     f.update(kw)
     out['flags'].append(f)
+
+
+IMPACTS = ('blocks manufacture', 'assembly risk', 'review')
+IMPACT_NAMES = {'blocks manufacture': 'Blocks manufacture', 'assembly risk': 'Assembly risk',
+                'review': 'Cosmetic or review'}
+RULE_IMPACT = {'mating': 'assembly risk', 'pad_gap': 'assembly risk'}
+
+
+def impact(f):
+    """what a flag means for the board: blocks manufacture, assembly risk, or cosmetic / review"""
+    return f.get('impact') or RULE_IMPACT.get(f['rule'], 'review')
 
 
 def _box(b):
@@ -135,18 +146,78 @@ def check_silk(facts, C, out):
 
 # --- courtyards -----------------------------------------------------------------------------------------------------
 
+FIDUCIAL = re.compile(r'(?i)fiducial')
+
+
+def copper_pads(facts):
+    """the pads that are copper: not paste-only pads (KiCad's 0201 footprints have unnamed F.Paste pads with no net)
+    and not fiducials"""
+    fid = {f['ref'] for f in facts['footprints'] if FIDUCIAL.search(f.get('fpid', '')) or re.match(r'FID\d', f['ref'])}
+    return [p for p in facts['pads'] if p.get('layers', True) and p['ref'] not in fid]
+
+
+def _pad_geom(p):
+    """the pad's copper outline (layout_facts 'poly'), else its box"""
+    if p.get('poly'):
+        g = _poly(p['poly'])
+        if not g.is_empty:
+            return g
+    return _box(p['bbox'])
+
+
+def pad_gaps(facts, limit):
+    """{(refA, refB): [(gap, netA, netB, padA, padB), ...]} pads of two parts on a shared copper layer closer than
+    limit (their boxes), closest first"""
+    from shapely import STRtree
+    pads = copper_pads(facts)
+    boxes = [_pad_geom(p) for p in pads]
+    tree = STRtree(boxes)
+    out = {}
+    for i, p in enumerate(pads):
+        for j in tree.query(boxes[i].buffer(limit), 'intersects'):
+            j = int(j)
+            q = pads[j]
+            if j <= i or q['ref'] == p['ref'] or not set(p.get('layers') or ['?']) & set(q.get('layers') or ['?']):
+                continue
+            d = boxes[i].distance(boxes[j])
+            if d < limit - 1e-9:
+                a, b = (p, q) if p['ref'] < q['ref'] else (q, p)
+                out.setdefault((a['ref'], b['ref']), []).append((round(d, 3), a['net'], b['net'], a['n'], b['n']))
+    for v in out.values():
+        v.sort()
+    return out
+
+
+def _pair_allowed(C, a, b):
+    for pr in C.get('allow') or []:
+        x, y = [re.compile(r) for r in pr]
+        if (x.fullmatch(a) and y.fullmatch(b)) or (x.fullmatch(b) and y.fullmatch(a)):
+            return True
+    return any(re.search(r, a) or re.search(r, b) for r in _list(C.get('allow_refs')))
+
+
+def _gapnote(g):
+    d, na, nb, pa, pb = g
+    return '%.2f mm %s%s' % (d, _short(na) or '(no net)', '' if na == nb else '/' + (_short(nb) or '(no net)'))
+
+
 def check_courtyard(facts, C, out):
+    """courtyard overlaps (an error unless allowed: allow pairs, allow_refs), and pads of two parts closer than
+    pad_gap: different nets an assembly risk, the same net a review note. The nets are in the message"""
     from shapely import STRtree
     fps = facts['footprints']
     polys = [_cpoly(f) for f in fps]
     tree = STRtree(polys)
-    res = out.setdefault('courtyard', {'overlaps': [], 'close': [], 'missing': []})
+    res = out.setdefault('courtyard', {'overlaps': [], 'allowed': [], 'close': [], 'missing': [], 'pad_gaps': []})
     if C.get('missing'):
         for f in fps:
             if 'crtyd' in f and not f['crtyd']:         # (facts without courtyards at all: older extracts, tests)
                 res['missing'].append(f['ref'])
                 _flag(out, 'courtyard', 'warning', '%s has no courtyard: the overlap check uses its outline box' % f['ref'],
-                      (f['x'], f['y']), ref=f['ref'])
+                      (f['x'], f['y']), ref=f['ref'], impact='review')
+    pg = C.get('pad_gap') or 0.0
+    gaps = pad_gaps(facts, max(pg, C.get('same_net_gap') or 0.0)) if pg else {}
+    mc = facts.get('min_clearance') or 0.0
     gap = C.get('min_gap') or 0.0
     for i, f in enumerate(fps):
         for j in tree.query(polys[i].buffer(gap) if gap else polys[i], 'intersects'):
@@ -154,17 +225,41 @@ def check_courtyard(facts, C, out):
             if j <= i or fps[j]['side'] != f['side']:
                 continue
             a = polys[i].intersection(polys[j]).area
-            pr = (f['ref'], fps[j]['ref'])
+            pr = tuple(sorted((f['ref'], fps[j]['ref'])))
             at = polys[i].intersection(polys[j]).representative_point() if a > 0 else polys[i].centroid
             if a > 1e-4:
+                if _pair_allowed(C, *pr):
+                    res['allowed'].append(list(pr)); continue
                 res['overlaps'].append(list(pr))
-                _flag(out, 'courtyard', 'error', '%s and %s: courtyards overlap (%.3f mm2)' % (pr + (a,)), (at.x, at.y), refs=list(pr))
+                g = gaps.get(pr, [])
+                diff = [x for x in g if x[1] != x[2]]
+                same = [x for x in g if x[1] == x[2]]
+                why = ('; closest pads %s' % ', '.join(_gapnote(x) for x in (diff[:1] + same[:1]))) if g else '; pads clear'
+                _flag(out, 'courtyard', 'error', '%s and %s: courtyards overlap (%.3f mm2)%s' % (pr + (a, why)), (at.x, at.y),
+                      refs=list(pr), impact='assembly risk' if diff and diff[0][0] < pg else 'review')
             elif gap:
                 d = polys[i].distance(polys[j])
                 if d < gap - 1e-6:
                     res['close'].append(list(pr))
                     _flag(out, 'courtyard', 'warning', '%s and %s: courtyards %.2f mm apart, the minimum is %.2f mm' % (
-                        pr + (d, gap)), (at.x, at.y), refs=list(pr))
+                        pr + (d, gap)), (at.x, at.y), refs=list(pr), impact='review')
+    fp = {f['ref']: f for f in fps}
+    sg = C.get('same_net_gap') or 0.0
+    for pr, g in sorted(gaps.items()):
+        diff = [x for x in g if x[1] != x[2] and x[0] < pg]
+        same = [x for x in g if x[1] == x[2] and x[0] < sg]
+        at = fp[pr[0]]['x'], fp[pr[0]]['y']
+        if diff:
+            x = diff[0]
+            res['pad_gaps'].append({'refs': list(pr), 'gap': x[0], 'nets': [x[1], x[2]], 'same_net': False})
+            _flag(out, 'pad_gap', 'error', '%s.%s (%s) and %s.%s (%s): pads %.2f mm apart, different nets; the assembly gap is '
+                  '%.2f mm' % (pr[0], x[3], _short(x[1]) or '-', pr[1], x[4], _short(x[2]) or '-', x[0], pg), at, refs=list(pr),
+                  impact='blocks manufacture' if x[0] < mc - 1e-9 else 'assembly risk')
+        elif same:
+            x = same[0]
+            res['pad_gaps'].append({'refs': list(pr), 'gap': x[0], 'nets': [x[1], x[2]], 'same_net': True})
+            _flag(out, 'pad_gap', 'warning', '%s.%s and %s.%s: pads %.2f mm apart, both %s (same net: solder may bridge, '
+                  'harmless electrically)' % (pr[0], x[3], pr[1], x[4], x[0], _short(x[1])), at, refs=list(pr), impact='review')
 
 
 # --- mating clearance -----------------------------------------------------------------------------------------------
