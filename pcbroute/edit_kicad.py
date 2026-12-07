@@ -397,19 +397,84 @@ def main():
                 else:
                     tr.append({'net': n, 'layer': c[5], 'a': [round(v, 4) for v in c[1]], 'b': [round(v, 4) for v in c[2]],
                                'w': round(2 * c[3], 4)})
-        fps, pads = [], []
+        fps, pads, silk = [], [], []
+        SILK = {pcbnew.F_SilkS: 'F', pcbnew.B_SilkS: 'B'}
+
+        def silk_rec(t, ref):
+            """a visible text on a silkscreen layer: its box, height and stroke, mm"""
+            if t.GetLayer() not in SILK or not t.IsVisible():
+                return None
+            try:
+                txt = t.GetShownText(True)
+            except TypeError:
+                txt = t.GetShownText()
+            if not txt.strip():
+                return None
+            bb = t.GetBoundingBox()
+            return {'ref': ref, 'side': SILK[t.GetLayer()], 'text': txt, 'h': round(T(t.GetTextHeight()), 4),
+                    'stroke': round(T(t.GetEffectiveTextPenWidth()), 4), 'x': round(T(t.GetPosition().x), 4),
+                    'y': round(T(t.GetPosition().y), 4),
+                    'bbox': [round(T(v), 4) for v in (bb.GetLeft(), bb.GetTop(), bb.GetRight(), bb.GetBottom())]}
+
+        def mask_of(p):
+            """the pad's solder mask openings: [side, [l, t, r, b]] (the pad's box grown by its mask expansion)"""
+            res = []
+            for L, sd in ((pcbnew.F_Mask, 'F'), (pcbnew.B_Mask, 'B')):
+                if p.IsOnLayer(L):
+                    try:
+                        e = T(p.GetSolderMaskExpansion(L))
+                    except TypeError:
+                        e = T(p.GetSolderMaskExpansion())
+                    bb = p.GetBoundingBox()
+                    res.append([sd, [round(T(bb.GetLeft()) - e, 4), round(T(bb.GetTop()) - e, 4),
+                                     round(T(bb.GetRight()) + e, 4), round(T(bb.GetBottom()) + e, 4)]])
+            return res
+
+        def crtyd_rings(f):
+            c = f.GetCourtyard(pcbnew.B_CrtYd if f.IsFlipped() else pcbnew.F_CrtYd)
+            return rings(c) if c.OutlineCount() else []
+
+        def models_of(f):
+            """3D models with their file resolved (env vars expanded), offset, scale and rotation"""
+            res = []
+            for m in f.Models():
+                fn = m.m_Filename
+                try:
+                    fn = pcbnew.ExpandEnvVarSubstitutions(fn, b.GetProject())
+                except Exception:
+                    fn = os.path.expandvars(fn)
+                res.append({'file': m.m_Filename, 'path': fn, 'show': bool(m.m_Show),
+                            'offset': [m.m_Offset.x, m.m_Offset.y, m.m_Offset.z],
+                            'scale': [m.m_Scale.x, m.m_Scale.y, m.m_Scale.z],
+                            'rotate': [m.m_Rotation.x, m.m_Rotation.y, m.m_Rotation.z]})
+            return res
         for f in b.GetFootprints():
             bb = f.GetBoundingBox(False)
             fps.append({'ref': f.GetReference(), 'value': f.GetValue(), 'side': 'B' if f.IsFlipped() else 'F',
                         'x': T(f.GetPosition().x), 'y': T(f.GetPosition().y), 'sheet': f.GetSheetfile(),
                         'bbox': [T(bb.GetLeft()), T(bb.GetTop()), T(bb.GetRight()), T(bb.GetBottom())],
-                        'zone_connection': int(f.GetLocalZoneConnection())})
+                        'zone_connection': int(f.GetLocalZoneConnection()), 'fpid': str(f.GetFPIDAsString()),
+                        'locked': f.IsLocked(), 'crtyd': crtyd_rings(f), 'models': models_of(f),
+                        'fields': {x.GetName(): x.GetText() for x in f.GetFields()
+                                   if x.GetName() not in ('Reference', 'Value', 'Footprint', 'Datasheet')}})
+            for t in [f.Reference(), f.Value()] + [g for g in f.GraphicalItems() if g.Type() == pcbnew.PCB_TEXT_T]:
+                s_ = silk_rec(t, f.GetReference())
+                if s_:
+                    s_['kind'] = 'reference' if t is f.Reference() or s_['text'] == f.GetReference() else \
+                        'value' if t is f.Value() else 'text'
+                    silk.append(s_)
             for p in f.Pads():
                 pr = pad_rec(f, p); cls(pr['net'])
                 pads.append({'ref': pr['ref'], 'n': pr['pad'], 'net': pr['net'], 'x': round(pr['x'], 4), 'y': round(pr['y'], 4),
                              'bbox': [round(v, 4) for v in pr['bbox']], 'through': pr['through'],
                              'layers': [L for L in cu if p.IsOnLayer(b.GetLayerID(L))],
-                             'zone_connection': int(p.GetLocalZoneConnection())})
+                             'zone_connection': int(p.GetLocalZoneConnection()), 'mask': mask_of(p)})
+        for t in b.GetDrawings():
+            if t.Type() in (pcbnew.PCB_TEXT_T, getattr(pcbnew, 'PCB_TEXTBOX_T', -1)):
+                s_ = silk_rec(t, None)
+                if s_:
+                    s_['kind'] = 'board'
+                    silk.append(s_)
         zones, areas = [], []
         for z in b.Zones():
             layers = [b.GetLayerName(L) for L in z.GetLayerSet().Seq() if b.GetLayerName(L) in cu]
@@ -429,7 +494,17 @@ def main():
             b.GetBoardPolygonOutlines(ol, True)
         except TypeError:
             b.GetBoardPolygonOutlines(ol)
-        out.update(layers=cu, tracks=tr, vias=vi, pads=pads, footprints=fps, zones=zones, rule_areas=areas,
+        cw = {}
+        for n in classes:
+            try:
+                c = ds.m_NetSettings.GetEffectiveNetClass(n)
+                cw[classes[n]] = {'track': T(c.GetTrackWidth()), 'dp_width': T(c.GetDiffPairWidth()),
+                                  'dp_gap': T(c.GetDiffPairGap())}
+            except Exception:
+                pass
+        out.update(board=os.path.abspath(a['board']), layers=cu, tracks=tr, vias=vi, pads=pads, footprints=fps, zones=zones,
+                   rule_areas=areas, silk=silk,
+                   class_widths=cw,
                    netclass=classes, outline=rings(ol), clearance={n: round(clearance_of(n), 4) for n in classes},
                    via=[T(ds.GetCurrentViaSize()), T(ds.GetCurrentViaDrill())], min_clearance=T(ds.m_MinClearance),
                    hole_to_hole=T(ds.m_HoleToHoleMin), hole_clearance=T(ds.m_HoleClearance),

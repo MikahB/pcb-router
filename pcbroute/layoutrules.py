@@ -13,6 +13,7 @@
 #   groups      sets of parts that must stay apart (TX and RX baluns): copper of two sets closer than min_gap, with no
 #               ground via between them.
 #   pads        ground pads of RF parts connect solid to the ground zones, not through thermal reliefs.
+# Placement and routing hygiene (silk, courtyard, mating, widths, diff_pairs) are in quality.py, on the same facts.
 # A board reaches the checks as the facts edit_kicad.py layout_facts writes (zones filled); the routing side
 # (masks) works from the extract (zone outlines). Everything here is plain python (no pcbnew): the tests use it.
 import fnmatch
@@ -34,6 +35,9 @@ DEFAULTS = {
     'groups': {'sets': {}, 'min_gap': 5.0, 'via_reach': 0.6},
     'pads': {'want': 'solid'},
 }
+from .quality import DEFAULTS as _QD           # silk, courtyard, mating, widths, diff_pairs (quality.py)
+DEFAULTS.update(_QD)
+MERGED = ('fence', 'groups', 'pads') + tuple(_QD)
 REGION = {'layers': None, 'allow_classes': None, 'allow_nets': None, 'mode': 'keepout', 'min_area': 0.25, 'cost': 20.0}
 REFERENCE = {'classes': [], 'nets': [], 'plane_nets': None, 'mode': 'require', 'skip_parts': [], 'skip_margin': 1.0,
              'own_margin': 0.6, 'step': 0.1, 'min_run': 0.5, 'cost': 20.0}
@@ -47,7 +51,7 @@ def settings(cfg=None):
     c = c if isinstance(c, dict) else {}
     S = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
     for k, v in c.items():
-        if k in ('fence', 'groups', 'pads'):
+        if k in MERGED:
             S[k] = False if v is False else dict(DEFAULTS[k], **(v if isinstance(v, dict) else {}))
         elif k != 'enabled':
             S[k] = v
@@ -159,6 +163,8 @@ def check(facts, cfg=None):
         check_groups(facts, S, cls, out)
     if S['pads']:
         check_pads(facts, S, cls, out)
+    from . import quality
+    quality.check(facts, S, cls, out)
     return out
 
 
@@ -557,6 +563,22 @@ def report_lines(res, max_lines=40):
         L.append('Signal layers next to a solid ground plane: %s' % (', '.join('%s (%s)' % (k, '/'.join(res['reference_ground_layers'][k])) for k in good) or 'none'))
     if isinstance(res.get('pads'), dict) and res['pads'].get('checked'):
         L.append('RF ground pads checked: %d on %d parts, %d part(s) not solid.' % (res['pads']['checked'], len(res['pads']['parts']), len(res['pads']['bad'])))
+    sk = res.get('silk')
+    if sk:
+        L.append('Silkscreen: %d texts, %d off the board edge, %d over mask openings, %d too small; unlabelled user-facing '
+                 'parts: %s' % (sk['texts'], sk['cropped'], sk['over_mask'], sk['small'], ', '.join(sk['unlabelled']) or 'none'))
+    cy = res.get('courtyard')
+    if cy:
+        L.append('Courtyards: %d overlap(s)%s%s' % (len(cy['overlaps']), ', %d closer than the minimum gap' % len(cy['close'])
+                                                     if cy['close'] else '', ', %d part(s) without one' % len(cy['missing'])
+                                                     if cy['missing'] else ''))
+    mt = res.get('mating')
+    if mt and mt['connectors']:
+        L.append('Mating clearance around %s: %d tall part(s) too close, %d of unknown height' % (
+            ', '.join(mt['connectors']), len(mt['tall']), len(mt['unknown'])))
+    if res.get('diff_pairs'):
+        L.append('Diff pairs: %d checked; skew (mm) / uncoupled (mm): %s' % (len(res['diff_pairs']), ', '.join(
+            '%s %.2f/%.1f' % (_short(x['p']).rstrip('_P+'), x['skew'], x['uncoupled']) for x in res['diff_pairs'][:12])))
     L.append('')
     for f in fl[:max_lines]:
         L.append('- %s[%s] %s' % ('' if f['severity'] == 'error' else '(warning) ', f['rule'], f['text']))
