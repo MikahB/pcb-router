@@ -49,50 +49,178 @@ What to expect from 0.1:
 - KiCad 10 is required (checked at start). Tested on macOS and Linux; Windows is untested.
 - `route.json` keys may still change between alpha releases ([CHANGELOG](https://github.com/embeddedci-com/pcb-router/blob/main/CHANGELOG.md)).
 
-## Install
+## How to use it
+
+You need **KiCad 10** on the same computer (pcb-router reads and writes boards with KiCad's own python
+and checks them with `kicad-cli`), and Python 3.10 or later. There are three ways in; all three drive
+the same router and write the same files.
+
+> **Before the first release** the repository is private and pcb-router is not on PyPI yet. What works
+> today, with access to the repository: the CLI and the MCP server from a git install (below). The plugin
+> and the `pip install pcb-router` / `uvx pcb-router` / Homebrew lines work **after the first release**.
+
+### Install
 
 ```
-pip install pcb-router                      # or: pipx install pcb-router / uv tool install pcb-router
-brew trust embeddedci-com/tap && brew install embeddedci-com/tap/pcb-router   # Homebrew (runs it through uv)
+# today (needs access to the repository):
+pip install "git+https://github.com/embeddedci-com/pcb-router.git"      # or: uv tool install "git+https://..."
+# after the first release:
+pip install pcb-router            # or: pipx install pcb-router / uv tool install pcb-router
+brew install embeddedci-com/tap/pcb-router
 pcb-router --version
 ```
 
-Python 3.10 or later. **KiCad 10** must be installed: pcb-router reads and writes boards with KiCad's
-own python (the `pcbnew` module) and runs the DRC with `kicad-cli`. It finds them where KiCad installs
-them on macOS, Linux and Windows; elsewhere set `KICAD_PYTHON` and `KICAD_CLI` (see
-[docs/release.md](https://github.com/embeddedci-com/pcb-router/blob/main/docs/release.md#install)). On Linux, use the distribution's KiCad package or the
-AppImage: a Flatpak KiCad's python can't be reached from outside the sandbox. The first run compiles
-the search kernels (about 30 s, cached after that).
+The first run compiles the search kernels (about 30 s, cached after that). Optional, about twice as fast:
+the Rust search kernels, `pip install "pcb-router[native]"` after the first release (wheels for Linux, macOS
+and Windows), or `pip install ./native` in a checkout with a Rust toolchain. `pcb-router --version` then
+says `search kernels: native`; `PCBROUTE_NATIVE=0` switches them off for a run.
 
-Optional: native search kernels. `native/` is a small Rust extension (`pcb-router-native`) with the
-router's grid A* and reachability flood fill. It returns the same paths as the numba versions, about
-twice as fast. Without it pcb-router runs exactly as before, only slower.
+pcb-router finds KiCad in this order: `kicad_python` / `kicad_cli` in `route.json`, the environment
+variables `KICAD_PYTHON` / `KICAD_CLI`, then where KiCad installs:
+
+| OS | KiCad python (must `import pcbnew`) | kicad-cli |
+|---|---|---|
+| macOS | `/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3` | `/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli` |
+| Linux (distribution package, AppImage) | `/usr/bin/python3` | `/usr/bin/kicad-cli` or on the PATH |
+| Windows | `C:\Program Files\KiCad\<version>\bin\python.exe` (newest version first) | `C:\Program Files\KiCad\<version>\bin\kicad-cli.exe` |
+
+pcb-router itself runs in any python (a venv is fine); only its board scripts run in KiCad's. On Linux, a
+Flatpak KiCad's python can't be reached from outside the sandbox: use the distribution's package or the
+AppImage.
+
+### 1. As a Claude Code plugin (after the first release)
 
 ```
-pip install "pcb-router[native]"   # wheels for Linux, macOS and Windows; in a checkout: pip install ./native (Rust toolchain)
-pcb-router --version               # "... (search kernels: native)"
+/plugin marketplace add embeddedci-com/pcb-router
+/plugin install pcb-router@pcb-router
 ```
 
-`PCBROUTE_NATIVE=0` switches it off for a run.
+The plugin brings the MCP server (one pinned release, started with uvx; uv is installed privately if it is
+missing) and the `route-board` skill. The skill is the routing loop: it gets from you what the router can't
+know (which pins may move, which clocks need clock-capable pins, which layers a bus may use), writes and
+checks `route.json`, runs the router in the background, reads why nets are still open, changes the config or
+a copy of the board, and tells you about every pin swap and part change. KiCad's paths can be set in the
+plugin's settings when KiCad is not where it installs.
 
-## Quick start
+### 2. As an MCP server, for any MCP client
+
+`pcb-router mcp` (or `pcb-router-mcp`) is an MCP server on stdio. `--root <folder>` keeps it to the boards
+under that folder.
+
+Claude Code:
 
 ```
-pcb-router detect board.kicad_pcb                # BGAs, buses, I/O banks
+claude mcp add pcb-router -- pcb-router mcp             # today, with the git install above
+claude mcp add pcb-router -- uvx pcb-router mcp         # after the first release, no install needed
+```
+
+Claude Desktop (`claude_desktop_config.json`), or any client that takes the same JSON:
+
+```json
+{
+  "mcpServers": {
+    "pcb-router": {
+      "command": "uvx",
+      "args": ["pcb-router", "mcp", "--root", "/path/to/your/boards"]
+    }
+  }
+}
+```
+
+That is after the first release; today use `"command": "pcb-router", "args": ["mcp", "--root", ...]` with
+the full path of the `pcb-router` from the git install (an app started from the Dock has a short PATH).
+Other clients: command `pcb-router` with argument `mcp`, transport stdio. If KiCad is not where it installs,
+add `"env": {"KICAD_PYTHON": "...", "KICAD_CLI": "..."}`.
+
+| tool | does |
+|---|---|
+| `detect`, `plan` | board facts; a starter config (returned, not written) |
+| `check_config`, `explain_config`, `write_config` | check a config against the board; its stages; write it only when it checks clean |
+| `run`, `run_status`, `cancel_run`, `list_runs` | background runs and their progress (stage, KiCad's counts per round, log) |
+| `get_report`, `explain_net`, `pin_map`, `stage_image` | the result: summary and counts, why a net is open (with its picture), pin swaps, stage pictures |
+| `diagnose` | why nets are open on any routed board, e.g. one edited by hand |
+| `viaspot`, `near` | free spots for a via of a net in a box; what is in a box on every layer |
+| `decap_check` | is every decoupling cap at the power pin it serves (read-only; also in each run's report) |
+| `rip_drc`, `move_part`, `swap_footprint`, `swap_pin`, `add_via`, `add_track` | board changes between runs, each written to a new file (never the input, never a board KiCad has open) and logged in `board-changes.jsonl` |
+| `straighten` | fewer, straighter tracks on a routed board: 0/45/90 degree pieces between pads, vias and branches, checked with KiCad's DRC (also `finish.straighten` in a run) |
+| `sync` | carry the routed copy into the KiCad project: board and rules, pin swaps into the schematic and the XDC, part fields, net names; checked against the project as it was (backs up first; refused while KiCad has it open) |
+
+The config reference, the troubleshooting playbook and the JSON schema are MCP resources too.
+
+### 3. On the command line
+
+```
+pcb-router detect board.kicad_pcb                # BGAs, buses, I/O banks (--json facts.json for all of it)
 pcb-router plan board.kicad_pcb -o route.json    # starter config; plane layers are left out of the signal layers
 #   edit route.json: which pins are flexible, which stay fixed, clock rules, bus layers
 pcb-router check route.json                      # config against the board
 pcb-router explain route.json                    # what it will do
 pcb-router run route.json --jobs 12              # route, apply, KiCad DRC, finish, report
 pcb-router diagnose route.json routed.kicad_pcb  # why nets on a board are still unconnected
-pcb-router zones route.json                      # only the working copy: the config's "zones" (power islands) and the input cleanup, DRC, PNG
+pcb-router straighten route-out/routed.kicad_pcb straight.kicad_pcb   # straighter copper, checked with DRC
+pcb-router sync straight.kicad_pcb ~/kicad/myboard --dry-run         # what would go into your project
 ```
 
+The board-change helpers are commands too: `viaspot`, `near`, `decap-check`, `rip-drc`, `move-part`,
+`swap-footprint`, `swap-pin`, `add-via`, `add-track` (`--help` on each; when to use them:
+[troubleshooting.md](https://github.com/embeddedci-com/pcb-router/blob/main/pcbroute/docs/troubleshooting.md), section 4).
+`pcb-router docs` prints the config reference, the troubleshooting playbook and the LLM guide.
+
 Your board is never written. The result is `route-out/routed.kicad_pcb`, with `route-out/report.md`
-(what each stage did, what is left and why) and `route-out/assign.json` (the new pin map).
+(what each stage did, what is left and why) and `route-out/assign.json` (the new pin map). A minimal
+`route.json` (everything else has defaults):
+
+```json
+{
+  "board": "board.kicad_pcb",
+  "layers": {"signal": ["F.Cu", "In2.Cu", "In5.Cu", "B.Cu"], "bus": ["In2.Cu", "In5.Cu"]},
+  "buses": [{"name": "adc", "between": ["U1", "U2"]}]
+}
+```
+
+That routes the U1–U2 bus on In2/In5 without pin swaps, fans out every BGA, puts the BGA power balls on
+their planes, and finishes the rest. Pin swaps need a `parts.U1.flexible` group; see
+[config.md](https://github.com/embeddedci-com/pcb-router/blob/main/pcbroute/docs/config.md).
 
 To try it first on a board that is not yours: [`examples/fpga-adc/`](https://github.com/embeddedci-com/pcb-router/blob/main/examples/fpga-adc/) has a
 generated FPGA + converter board and its `route.json` (`cd examples/fpga-adc && pcb-router run route.json`).
+
+### Example prompts (plugin or MCP)
+
+In a session opened in the folder with the board:
+
+> Detect what `boards/foo.kicad_pcb` needs and write me a starter route.json. The FPGA constraints are in
+> `fpga/pins.xdc`: pins with a clock or configuration function stay fixed, clock nets only on clock-capable pins.
+
+> Check the config and explain the stages before you run anything.
+
+> Route it in the background and tell me when it's done: the KiCad DRC counts, and why each remaining net failed.
+
+> Why is `SPI_CLK` still unconnected? Show me its picture and propose the smallest config change that frees it.
+
+> Find a via spot for GND near U3 pin 5, within 2 mm, and add the via and a stub on a copy of the board.
+
+> The open nets are all around U7. What is there? Propose parts to move or smaller packages, and don't change anything yet.
+
+> Check that every decoupling cap is still next to the power pin it serves.
+
+> Show me the pin swaps the run made, and carry them into `fpga/pins.xdc`.
+
+> Straighten the routed copy, then do a dry run of syncing it into my KiCad project in `~/kicad/foo` and show me the report.
+
+### Errors a new user hits
+
+| message | cause | fix |
+|---|---|---|
+| `KiCad python not found ...` / `... cannot import pcbnew` | KiCad isn't installed where expected, or `KICAD_PYTHON` points to a normal python | set `KICAD_PYTHON` to KiCad's python (table above) |
+| `kicad-cli not found` | as above | set `KICAD_CLI` |
+| `board not found: ...` | `board` in `route.json` is relative to the config file, not to the current folder | fix the path |
+| `config error: ...` then `fix the config first` | `check` found an error (unknown part, layer, pin, more nets than pins, an `allow` rule no pin satisfies) | run `pcb-router check route.json`, which lists them all |
+| `warn layer In1.Cu carries a plane` | a plane layer is in `layers.signal` | leave it out, unless you mean to route on it |
+| `KiCad DRC failed on <board>: ...` | kicad-cli failed on the board (version too old, a broken board, a missing project file); its output follows | run the printed command |
+| `stage X: every scenario crashed` | a bug; the scenario logs are in `route-out/logs/` | report it with the log |
+| `no escape for slot` / `no reserve escape for` in the log | a BGA ball has no legal via spot | usually harmless; if the net then fails, see "Not finished" in `report.md` |
+
 
 ## What it does to a board
 
@@ -143,7 +271,7 @@ those, write the config, run the router and read the report back. The loop:
 7. **Carry the pin map back.** It updates your constraints and schematic from `route-out/assign.json`.
    Then you run your own DRC and review the copper.
 
-Prompts that work (in an agent session opened in the folder with the board):
+Prompts for an agent that runs the CLI itself (in a session opened in the folder with the board):
 
 > Set up a pcb-router config for `board.kicad_pcb`. Run `pcb-router detect --json` and `plan` first,
 > read `pcb-router docs config`, then fill in the flexible pins from `fpga.xdc`: pins with a clock or a
@@ -165,46 +293,6 @@ Prompts that work (in an agent session opened in the folder with the board):
 
 The longer version, with a prompt for writing the whole config at once, is
 [writing-a-config-with-an-llm.md](https://github.com/embeddedci-com/pcb-router/blob/main/pcbroute/docs/writing-a-config-with-an-llm.md) (`pcb-router docs llm`).
-
-### MCP server
-
-For agents that can't run shell commands (Claude Desktop, chat apps, IDE assistants), and for any agent
-that wants typed results: `pcb-router mcp` is an MCP server (stdio) with the same steps as tools. Runs
-start in the background (`run`, then `run_status`), `explain_net` returns the diagnosis picture of an
-open net, `pin_map` the swaps to carry back, and the config reference and schema are resources.
-
-```
-claude mcp add pcb-router -- uvx pcb-router mcp      # Claude Code
-```
-
-Other clients: command `uvx`, arguments `pcb-router mcp` (or `pcb-router-mcp` from a pip install).
-`--root <folder>` keeps it to the boards under that folder.
-
-In Claude Code it also comes as a plugin from this repository: the MCP server (one pinned release, started
-with uvx; uv is installed privately if it is missing) and a skill for the routing loop (what to ask, how to
-read a run, which key to change, when to stop). KiCad's paths can be set in the plugin's settings.
-
-```
-/plugin marketplace add embeddedci-com/pcb-router
-/plugin install pcb-router@pcb-router
-```
-
-| tool | does |
-|---|---|
-| `detect`, `plan` | board facts; a starter config (returned, not written) |
-| `check_config`, `explain_config`, `write_config` | check a config against the board; its stages; write it only when it checks clean |
-| `run`, `run_status`, `cancel_run`, `list_runs` | background runs and their progress (stage, KiCad's counts per round, log) |
-| `get_report`, `explain_net`, `pin_map`, `stage_image` | the result: summary and counts, why a net is open (with its picture), pin swaps, stage pictures |
-| `diagnose` | why nets are open on any routed board, e.g. one edited by hand |
-| `viaspot`, `near` | free spots for a via of a net in a box; what is in a box on every layer |
-| `straighten` | fewer, straighter tracks on a routed board: 0/45/90 degree pieces between pads, vias and branches, checked with KiCad's DRC (also `finish.straighten` in a run) |
-| `sync` | carry the routed copy into the KiCad project: board and rules, pin swaps into the schematic and the XDC, part fields, net names; checked against the project as it was (backs up first; refused while KiCad has it open) |
-| `decap_check` | is every decoupling cap at the power pin it serves (read-only; also in each run's report) |
-| `rip_drc`, `move_part`, `swap_footprint`, `swap_pin`, `add_via`, `add_track` | board changes between runs, each written to a new file (never the input, never a board KiCad has open) and logged in `board-changes.jsonl` |
-
-The same helpers are commands: `pcb-router viaspot`, `near`, `decap-check`, `straighten`, `rip-drc`, `move-part`, `swap-footprint`, `swap-pin`,
-`add-via`, `add-track`, `sync` (`--help` on each). When and how to use them:
-[troubleshooting.md](https://github.com/embeddedci-com/pcb-router/blob/main/pcbroute/docs/troubleshooting.md), section 4.
 
 ## The config is the source
 
@@ -383,4 +471,6 @@ default configs, one variant per knob, to show where the router breaks down.
 
 ## License
 
-Apache 2.0, see [LICENSE](https://github.com/embeddedci-com/pcb-router/blob/main/LICENSE).
+Apache 2.0, see [LICENSE](https://github.com/embeddedci-com/pcb-router/blob/main/LICENSE). KiCad (GPL) is not linked: pcb-router calls
+`kicad-cli` and runs its board scripts in KiCad's own python. The generated example and bench boards use
+KiCad's symbol and footprint libraries (CC-BY-SA 4.0 with the exception for designs).
