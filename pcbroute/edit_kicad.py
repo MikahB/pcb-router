@@ -397,7 +397,7 @@ def main():
                 else:
                     tr.append({'net': n, 'layer': c[5], 'a': [round(v, 4) for v in c[1]], 'b': [round(v, 4) for v in c[2]],
                                'w': round(2 * c[3], 4), 'id': t.m_Uuid.AsString(), 'arc': t.Type() == pcbnew.PCB_ARC_T})
-        fps, pads, silk = [], [], []
+        fps, pads, silk, silk_shapes = [], [], [], []
         SILK = {pcbnew.F_SilkS: 'F', pcbnew.B_SilkS: 'B'}
 
         def silk_rec(t, ref):
@@ -415,6 +415,19 @@ def main():
                     'stroke': round(T(t.GetEffectiveTextPenWidth()), 4), 'x': round(T(t.GetPosition().x), 4),
                     'y': round(T(t.GetPosition().y), 4),
                     'bbox': [round(T(v), 4) for v in (bb.GetLeft(), bb.GetTop(), bb.GetRight(), bb.GetBottom())]}
+
+        def shape_rec(g, ref):
+            """a silkscreen line, arc, circle or polygon: a segment with its width, else its box"""
+            if g.Type() != pcbnew.PCB_SHAPE_T or g.GetLayer() not in SILK:
+                return None
+            r = {'ref': ref, 'side': SILK[g.GetLayer()], 'w': round(T(g.GetWidth()), 4), 'id': g.m_Uuid.AsString()}
+            if g.GetShape() == pcbnew.SHAPE_T_SEGMENT:
+                r.update(k='seg', a=[round(T(g.GetStart().x), 4), round(T(g.GetStart().y), 4)],
+                         b=[round(T(g.GetEnd().x), 4), round(T(g.GetEnd().y), 4)])
+            else:
+                bb = g.GetBoundingBox()
+                r.update(k='box', bbox=[round(T(v), 4) for v in (bb.GetLeft(), bb.GetTop(), bb.GetRight(), bb.GetBottom())])
+            return r
 
         def mask_of(p):
             """the pad's solder mask openings: [side, [l, t, r, b]] (the pad's box grown by its mask expansion)"""
@@ -471,6 +484,17 @@ def main():
                         'locked': f.IsLocked(), 'crtyd': crtyd_rings(f), 'models': models_of(f), 'rot': f.GetOrientationDegrees(),
                         'fields': {x.GetName(): x.GetText() for x in f.GetFields()
                                    if x.GetName() not in ('Reference', 'Value', 'Footprint', 'Datasheet')}})
+            rt = f.Reference()
+            rb = rt.GetBoundingBox()
+            fps[-1]['ref_text'] = {'side': SILK.get(rt.GetLayer()), 'layer': b.GetLayerName(rt.GetLayer()),
+                                   'visible': bool(rt.IsVisible()), 'h': round(T(rt.GetTextHeight()), 4),
+                                   'stroke': round(T(rt.GetEffectiveTextPenWidth()), 4), 'angle': rt.GetTextAngleDegrees(),
+                                   'x': round(T(rt.GetPosition().x), 4), 'y': round(T(rt.GetPosition().y), 4),
+                                   'bbox': [round(T(v), 4) for v in (rb.GetLeft(), rb.GetTop(), rb.GetRight(), rb.GetBottom())]}
+            for g in f.GraphicalItems():
+                sh = shape_rec(g, f.GetReference())
+                if sh:
+                    silk_shapes.append(sh)
             for t in [f.Reference(), f.Value()] + [g for g in f.GraphicalItems() if g.Type() == pcbnew.PCB_TEXT_T]:
                 s_ = silk_rec(t, f.GetReference())
                 if s_:
@@ -484,6 +508,9 @@ def main():
                              'layers': [L for L in cu if p.IsOnLayer(b.GetLayerID(L))],
                              'zone_connection': int(p.GetLocalZoneConnection()), 'mask': mask_of(p), 'poly': pad_poly(p)})
         for t in b.GetDrawings():
+            sh = shape_rec(t, None)
+            if sh:
+                silk_shapes.append(sh)
             if t.Type() in (pcbnew.PCB_TEXT_T, getattr(pcbnew, 'PCB_TEXTBOX_T', -1)):
                 s_ = silk_rec(t, None)
                 if s_:
@@ -517,7 +544,7 @@ def main():
             except Exception:
                 pass
         out.update(board=os.path.abspath(a['board']), layers=cu, tracks=tr, vias=vi, pads=pads, footprints=fps, zones=zones,
-                   rule_areas=areas, silk=silk,
+                   rule_areas=areas, silk=silk, silk_shapes=silk_shapes,
                    class_widths=cw,
                    netclass=classes, outline=rings(ol), clearance={n: round(clearance_of(n), 4) for n in classes},
                    via=[T(ds.GetCurrentViaSize()), T(ds.GetCurrentViaDrill())], min_clearance=T(ds.m_MinClearance),
@@ -723,6 +750,44 @@ def main():
             v.SetViaType(pcbnew.VIATYPE_THROUGH); v.SetNet(net); b.Add(v); added.append((key(v), net.GetNetname()))
         out.update(added=len(a['vias']))
         save(); check_saved(); finish()
+
+    if cmd == 'set_silk':
+        # reference texts moved, resized or hidden: [{ref, x, y, h, stroke, angle, visible}]
+        for e in a['texts']:
+            t = find_fp(e['ref']).Reference()
+            if 'x' in e:
+                t.SetPosition(V(e['x'], e['y']))
+            if e.get('h'):
+                t.SetTextSize(pcbnew.VECTOR2I(int(round(e['h'] * M)), int(round(e['h'] * M))))
+            if e.get('stroke'):
+                t.SetTextThickness(int(round(e['stroke'] * M)))
+            if e.get('angle') is not None:
+                t.SetTextAngleDegrees(e['angle'])
+            if 'visible' in e:
+                t.SetVisible(bool(e['visible']))
+            if e.get('layer'):
+                t.SetLayer(b.GetLayerID(e['layer']))
+        # silkscreen lines clipped: [{id, pieces: [[[x, y], [x, y]], ...]}] (no pieces: the line goes)
+        owners = {}
+        for f in b.GetFootprints():
+            for g in f.GraphicalItems():
+                owners[g.m_Uuid.AsString()] = (f, g)
+        for g in b.GetDrawings():
+            owners[g.m_Uuid.AsString()] = (None, g)
+        clipped = 0
+        for e in a.get('clip', []):
+            if e['id'] not in owners:
+                continue
+            f, g = owners[e['id']]
+            for pa, pb in e['pieces']:
+                n = pcbnew.PCB_SHAPE(f if f is not None else b)
+                n.SetShape(pcbnew.SHAPE_T_SEGMENT); n.SetLayer(g.GetLayer()); n.SetWidth(g.GetWidth())
+                n.SetStart(V(*pa)); n.SetEnd(V(*pb))
+                (f if f is not None else b).Add(n)
+            (f if f is not None else b).Remove(g); GRAVE.append(g)
+            clipped += 1
+        out.update(changed=len(a['texts']), clipped=clipped)
+        save(); finish()
 
     if cmd == 'add_track':
         net = find_net(a['net'])

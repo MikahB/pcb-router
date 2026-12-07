@@ -106,7 +106,15 @@ def check_silk(facts, C, out):
         for side, b in p.get('mask', []):
             masks[side].append((p, _box(b)))
     trees = {s: STRtree([g for _, g in m]) for s, m in masks.items()}
-    res = out.setdefault('silk', {'texts': len(texts), 'cropped': 0, 'over_mask': 0, 'small': 0, 'unlabelled': []})
+    res = out.setdefault('silk', {'texts': len(texts), 'cropped': 0, 'over_mask': 0, 'small': 0, 'overlap': 0, 'unlabelled': []})
+    from shapely.geometry import LineString
+    others = {'F': [], 'B': []}          # (owner, geometry): other texts and silkscreen lines (KiCad's silk_overlap)
+    for t in texts:
+        others[t['side']].append((id(t), t['ref'] or 'board text', _box(t['bbox'])))
+    for sh in facts.get('silk_shapes', []):           # a part's own lines count too (KiCad flags them)
+        g = LineString([sh['a'], sh['b']]).buffer(sh['w'] / 2) if sh['k'] == 'seg' and sh['a'] != sh['b'] else \
+            _box(sh.get('bbox') or (sh['a'] + sh['a']))
+        others[sh['side']].append((None, sh['ref'] or 'board', g))
     for t in texts:
         g = _box(t['bbox'])
         name = '%s "%s" (%s side)' % (t['ref'] or 'board text', t['text'], t['side'])
@@ -115,7 +123,7 @@ def check_silk(facts, C, out):
             if off > 0.01 * max(g.area, 1e-6):
                 res['cropped'] += 1
                 _flag(out, 'silk', 'error', '%s is off the board' % name if off > 0.99 * g.area else
-                      '%s runs off the board edge: %.0f %% of it is cropped' % (name, 100 * off / g.area), (t['x'], t['y']), ref=t['ref'])
+                      '%s runs off the board edge: %.0f %% of it is cropped' % (name, 100 * off / g.area), (t['x'], t['y']), ref=t['ref'], kind=t['kind'])
         if C['mask'] and masks[t['side']]:
             hit = [masks[t['side']][i][0] for i in trees[t['side']].query(g, 'intersects')
                    if masks[t['side']][i][1].intersection(g).area > 0.01]
@@ -123,11 +131,18 @@ def check_silk(facts, C, out):
                 res['over_mask'] += 1
                 pads = sorted({'%s.%s' % (p['ref'], p['n']) for p in hit})
                 _flag(out, 'silk', 'warning', '%s lies over the mask opening of %s: the fab clips it' % (
-                    name, ', '.join(pads[:4]) + (' ...' if len(pads) > 4 else '')), (t['x'], t['y']), ref=t['ref'])
+                    name, ', '.join(pads[:4]) + (' ...' if len(pads) > 4 else '')), (t['x'], t['y']), ref=t['ref'], kind=t['kind'])
         if t['h'] < C['min_height'] - 1e-6 or t['stroke'] < C['min_stroke'] - 1e-6:
             res['small'] += 1
             _flag(out, 'silk', 'warning', '%s is %.2f mm high with a %.2f mm stroke: the minimum is %.2f / %.2f mm' % (
-                name, t['h'], t['stroke'], C['min_height'], C['min_stroke']), (t['x'], t['y']), ref=t['ref'])
+                name, t['h'], t['stroke'], C['min_height'], C['min_stroke']), (t['x'], t['y']), ref=t['ref'], kind=t['kind'])
+        if C.get('overlap', True):
+            hits = [o for o in others[t['side']] if o[0] != id(t) and o[2].intersection(g).area > 0.01]
+            if hits:
+                res['overlap'] += 1
+                who = sorted({o[1] if o[1] != t['ref'] else 'its own part' for o in hits})
+                _flag(out, 'silk', 'warning', '%s overlaps the silkscreen of %s' % (name, ', '.join(who[:4]) + (' ...' if len(who) > 4 else '')),
+                      (t['x'], t['y']), ref=t['ref'], kind=t['kind'])
     if C['labels']:
         rx = re.compile(C['label_refs']) if C.get('label_refs') else None
         fx = re.compile(C['label_footprints']) if C.get('label_footprints') else None

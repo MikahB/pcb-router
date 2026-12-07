@@ -567,8 +567,9 @@ def report_lines(res, max_lines=40):
         L.append('RF ground pads checked: %d on %d parts, %d part(s) not solid.' % (res['pads']['checked'], len(res['pads']['parts']), len(res['pads']['bad'])))
     sk = res.get('silk')
     if sk:
-        L.append('Silkscreen: %d texts, %d off the board edge, %d over mask openings, %d too small; unlabelled user-facing '
-                 'parts: %s' % (sk['texts'], sk['cropped'], sk['over_mask'], sk['small'], ', '.join(sk['unlabelled']) or 'none'))
+        L.append('Silkscreen: %d texts, %d off the board edge, %d over mask openings, %d over other silkscreen, %d too small; '
+                 'unlabelled user-facing parts: %s' % (sk['texts'], sk['cropped'], sk['over_mask'], sk.get('overlap', 0), sk['small'],
+                                                       ', '.join(sk['unlabelled']) or 'none'))
     cy = res.get('courtyard')
     if cy:
         L.append('Courtyards: %d overlap(s)%s%s' % (len(cy['overlaps']), ', %d closer than the minimum gap' % len(cy['close'])

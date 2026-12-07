@@ -34,7 +34,7 @@ def add_parsers(sub):
     add_edit_parsers(sub)
 
 
-EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'drc-gate', 'stubs', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
+EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'drc-gate', 'stubs', 'silk', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
 
 
 def _xy(s):
@@ -83,6 +83,11 @@ def add_edit_parsers(sub):
     common(s)
     s.add_argument('--dry-run', action='store_true', help='list what would change, write nothing')
     s.add_argument('--no-drc', action='store_true', help='keep the result without comparing KiCad\'s DRC before and after')
+    s = sub.add_parser('silk', help='write a copy of the board with its reference texts moved, shrunk or hidden so the fab '
+                       'prints them (off the edge, over pads, over other silkscreen), and labels shown on user-facing parts')
+    common(s)
+    s.add_argument('--rules', help='a JSON file with the "layout_rules" (silk settings)')
+    s.add_argument('--dry-run', action='store_true', help='list what would change, write nothing')
     s = sub.add_parser('fence', help='write a copy of the board with ground via fences along the RF tracks')
     common(s)
     s.add_argument('--rules', help='a JSON file with the "layout_rules" (instead of, or on top of, the --config ones)')
@@ -185,6 +190,24 @@ def _print_edit(cmd, r, as_json):
         if r.get('strict') is not None:
             print('strict profile: ' + (', '.join('%s %d' % kv for kv in sorted(r['strict'].items())) or 'clean'))
         return
+    if cmd == 'silk':
+        print('%d reference texts moved, %d labels shown, %d hidden; %d user-facing parts with no room for a label; %d '
+              'silkscreen lines cut back from pads and other parts\' silkscreen (%d of them removed)' % (
+            len(r['moves']), len(r['shown']), len(r['hidden']), len(r['no_room']), len(r['clip']),
+            sum(1 for c in r['clip'] if not c['pieces'])))
+        for m in r['moves'] + r['shown']:
+            print('  %-6s to %.2f, %.2f  %.2f mm%s%s: %s' % (m['ref'], m['x'], m['y'], m['h'], ', turned' if m['angle'] else '',
+                                                          ', over other parts' if m['over_parts'] else '', m['why']))
+        for m in r['hidden']:
+            print('  %-6s hidden: %s' % (m['ref'], m['why']))
+        for m in r['no_room']:
+            print('  %-6s NO ROOM: %s' % (m['ref'], m['why']))
+        if r.get('out'):
+            print('written: %s' % r['out'])
+            if r.get('drc_before') and r.get('drc_after'):
+                print('KiCad silkscreen DRC before -> after: ' + ', '.join('%s %d -> %d' % (k, r['drc_before'][k], r['drc_after'][k])
+                                                                         for k in r['drc_before']))
+        return
     if cmd == 'stubs':
         print('%d stubs removed (%d into a pour, %d open), %d ends extended to a pad centre, %d short leftovers removed, '
               '%d joints merged; %d kept' % (len(r['stubs']), sum(1 for x in r['stubs'] if x['why'] == 'pour'),
@@ -283,6 +306,12 @@ def dispatch_edit(a):
             cfg['decap'] = d
             r = E.decap_check(a.board, cfg=cfg)
             r['_all'] = a.all
+        elif a.cmd == 'silk':
+            cfg = dict(cfg or {})
+            if a.rules:
+                extra = json.load(open(a.rules))
+                cfg['layout_rules'] = dict(cfg.get('layout_rules') or {}, **extra.get('layout_rules', extra))
+            r = E.silk(a.board, None if a.dry_run else a.out, cfg=cfg)
         elif a.cmd in ('layout-check', 'fence'):
             cfg = dict(cfg or {})
             if a.rules:

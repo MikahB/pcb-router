@@ -396,6 +396,32 @@ def stubs(board, out=None, cfg=None, check_drc=True):
     return res
 
 
+def silk(board, out=None, cfg=None):
+    """reference texts moved, shrunk or hidden so that the fab prints them, and user-facing parts' hidden
+    references shown (silk.py). With out: written to a copy, with KiCad's silkscreen DRC counts before and after"""
+    from . import silk as SK
+    if out:
+        check_paths(board, out)
+    res = SK.plan(layout_facts(board, cfg, fill=False), cfg)
+    res['board'] = board
+    edits = res['moves'] + res['shown'] + res['hidden']
+    if not out or not (edits or res['clip']):
+        return res
+    project = _project(board, cfg)
+    _copy_rules(board, out, project)
+    _run('set_silk', {'board': board, 'out': out, 'texts': edits, 'clip': res['clip'], 'fill': False}, cfg)
+    res['out'] = out
+    from . import kicad as K
+    from .drc import STRICT, drc
+    cli = K.require_cli(cfg or {})
+    keys = ('silk_over_copper', 'silk_overlap', 'silk_edge_clearance', 'text_height', 'text_thickness')
+    for tag, bd in (('drc_before', board), ('drc_after', out)):
+        d = drc(bd, project, cli, force=STRICT)
+        res[tag] = {k: (d or {}).get('violations', {}).get(k, 0) for k in keys} if d else None
+    _record(out, 'silk', {'board': board, 'out': out}, {k: len(res[k]) for k in ('moves', 'shown', 'hidden', 'no_room', 'clip')})
+    return res
+
+
 def drc_gate(board, cfg=None):
     """the DRC gate (quality.gate) on any board: KiCad's DRC as the project sets it and with the strict profile"""
     from . import kicad
