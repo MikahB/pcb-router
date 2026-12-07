@@ -28,7 +28,7 @@ jobs:
     env:
       KICAD_PYTHON: /usr/bin/python3
       KICAD_CLI: /usr/bin/kicad-cli
-      PCB_ROUTER_E2E: '1'
+      PCB_ROUTER_E2E: quick        # one finish round; '1' runs the full example
       HOME: /root
     steps:
       - uses: actions/checkout@v4

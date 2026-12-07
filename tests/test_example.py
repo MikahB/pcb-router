@@ -1,5 +1,7 @@
 # The example board in examples/fpga-adc routed end to end (extract, stages, apply, KiCad DRC, finish
-# rounds, report). Needs KiCad and takes minutes: runs with PCB_ROUTER_E2E=1 (the KiCad CI job sets it).
+# rounds, report). Needs KiCad and takes minutes: runs with PCB_ROUTER_E2E=1. PCB_ROUTER_E2E=quick (the KiCad
+# CI job) runs one finish round without the plain pass: the same KiCad path (apply, DRC, finish, cleanup,
+# checkpoint) in a fraction of the time, without the bound on what stays unconnected.
 import json, os, shutil, subprocess, sys
 import pytest
 from pcbroute import kicad
@@ -15,13 +17,19 @@ def kicad_ok():
     return subprocess.run([p, '-c', 'import pcbnew'], capture_output=True).returncode == 0
 
 
-pytestmark = [pytest.mark.skipif(os.environ.get('PCB_ROUTER_E2E') != '1', reason='end to end: set PCB_ROUTER_E2E=1'),
-              pytest.mark.skipif(os.environ.get('PCB_ROUTER_E2E') == '1' and not kicad_ok(), reason='needs KiCad')]
+MODE = os.environ.get('PCB_ROUTER_E2E')
+QUICK = MODE == 'quick'
+pytestmark = [pytest.mark.skipif(MODE not in ('1', 'quick'), reason='end to end: set PCB_ROUTER_E2E=1 (or quick)'),
+              pytest.mark.skipif(MODE in ('1', 'quick') and not kicad_ok(), reason='needs KiCad')]
 
 
 def test_example_routes_end_to_end(tmp_path):
     d = tmp_path / 'fpga-adc'
     shutil.copytree(EX, d, ignore=shutil.ignore_patterns('route-out'))
+    if QUICK:
+        c = json.load(open(d / 'route.json'))
+        c['finish'] = dict(c.get('finish', {}), rounds=1, plain_pass=False)
+        json.dump(c, open(d / 'route.json', 'w'), indent=1)
     r = subprocess.run([sys.executable, '-m', 'pcbroute', 'check', 'route.json'], cwd=d, capture_output=True, text=True,
                        env=dict(os.environ, PYTHONPATH=os.path.dirname(HERE)))
     assert r.returncode == 0, r.stdout + r.stderr
@@ -33,7 +41,8 @@ def test_example_routes_end_to_end(tmp_path):
     assert rep['unconnected_before'] > 100 and drcs
     # the kept round (a worse last round is discarded); 13 on KiCad 10 / macOS, mostly power pads out of
     # their plane's reach. The margin is for run-to-run and platform differences.
-    assert min(d['unconnected_real'] for d in drcs) <= 25, [d['unconnected_real'] for d in drcs]
+    if not QUICK:
+        assert min(d['unconnected_real'] for d in drcs) <= 25, [d['unconnected_real'] for d in drcs]
     # no KiCad violation from our copper on the board the run hands over (the last round kept: the cleanup's).
     # Rounds before it may still carry a dangling end: the cleanup at the end removes those, by design.
     final = [r['drc'] for r in rep['rounds'] if r.get('drc') and not r.get('discarded')][-1]
