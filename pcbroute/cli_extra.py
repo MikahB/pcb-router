@@ -32,6 +32,8 @@ def add_parsers(sub):
     s.add_argument('--root', action='append', default=[],
                    help='only boards and configs under this folder (repeatable); default: anywhere')
     add_edit_parsers(sub)
+    from .fpga import cli as fpga_cli         # fpga-pins, fpga-groups, fpga-check
+    fpga_cli.add_parsers(sub)
 
 
 EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'dfm', 'drc-gate', 'stubs', 'silk', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
@@ -369,6 +371,9 @@ def dispatch_edit(a):
 
 def dispatch(a):
     """True when a is one of these subcommands (and it ran)"""
+    from .fpga import cli as fpga_cli
+    if fpga_cli.dispatch(a):
+        return True
     if a.cmd == 'docs':
         if not a.name:
             for k in sorted(DOCS):
