@@ -256,3 +256,18 @@ def test_sync_pin_check(tmp_path):
     assert r['ok'] and r['moved'] == 2
     r = xdc_pin_check(PKG, XDC, XDC.replace('PACKAGE_PIN P4 ', 'PACKAGE_PIN J4 '))
     assert not r['ok'] and 'clock sys_clk on J4' in r['errors'][0]
+
+
+def test_mcp_tools(tmp_path):
+    import asyncio
+    from pcbroute import mcp_server as M
+    names = {t.name for t in asyncio.run(M.mcp.list_tools())}
+    assert {'fpga_pinout', 'fpga_swap_groups', 'fpga_pin_check'} <= names
+    x = tmp_path / 'p.xdc'; x.write_text(XDC)
+    assert M.fpga_pinout(PKG, banks=['33'])['pins'][0]['io_type'] == 'HP'
+    cfg = tmp_path / 'route.json'
+    r = M.fpga_swap_groups(PKG, str(x), write_to=str(cfg))
+    assert r['written'] == str(cfg) and json.loads(cfg.read_text())['parts']['U1']['flexible'][0]['name'] == 'bank14'
+    y = tmp_path / 'q.xdc'; y.write_text(XDC.replace('PACKAGE_PIN K6 ', 'PACKAGE_PIN K5 '))
+    r = M.fpga_pin_check(PKG, str(y), before=str(x), config=str(cfg))
+    assert r['ok'] and r['moved'] == [{'port': 'ctl_a', 'from': 'K6', 'to': 'K5', 'bank': '34'}]
