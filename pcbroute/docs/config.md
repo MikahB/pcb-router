@@ -66,6 +66,7 @@ pins, and which layers the bus may use.
 | `layout_rules` | none | rules for mixed-signal and RF boards per net class and region: keep-out regions, reference planes for single-ended fast nets, RF via fences, spacing between part groups, solid RF ground pads, silkscreen, courtyards, U.FL mating clearance, track widths, diff pairs; see [Layout rules](#layout-rules) |
 | `drc_gate` | on | KiCad DRC after routing as a gate: our shorts, crossings, dangling copper and clearance errors fail the run (exit code 3); see [Layout rules](#layout-rules) |
 | `electrical` | none | electrical awareness per net class: a target impedance (`z0`, the width per layer from the stack-up), a rise time, a crosstalk budget, a current (IPC-2152 width) and return-path costs. Routing costs, rip-up of nets over budget, and report.md "Electrical" (`electrical.json`; also `pcb-router em-check`). See [electrical.md](electrical.md) (`pcb-router docs electrical`) |
+| `rip_existing` | off | may the router rip up the tracks already on the board (default: they are fixed, only what a run routes itself is ripped up): `true` for every net, or `{"nets": [regex], "classes": [netclass], "flagged": ["em", "layout", "drc"]}`; KiCad's locked flag and `locked` nets stay. Also a stage key. See [Ripping up existing copper](#ripping-up-existing-copper) |
 | `rip`, `moves` | none | manual changes to the input: `{"nets": [regex], "region": [x0, y0, x1, y1]}`, `{"ref": "C5", "dx": 0.5, "dy": 0, "rot": 90}` (`rot` optional, degrees, turned about the footprint origin before the shift) |
 | `parts` | | see below |
 | `buses` | | see below |
@@ -181,6 +182,40 @@ value and supply with `decap.limits`. Run it after every placement change, the r
 included. A board's own placement scripts can call `pcb-router decap-check board.kicad_pcb --config
 route.json --json` and stop on an error.
 
+
+## Ripping up existing copper
+
+The tracks a board already has (from KiCad, or from an earlier run) are fixed by default: a stage's rip rules
+(`rip_stage_nets`, `rip`) only take the copper the run routes itself (and vias). To improve a routed or partly
+routed board, let them take the board's own tracks too:
+
+```json
+"rip_existing": {"classes": ["AD_DATA"], "flagged": ["em", "layout"], "locked": ["^/RF"]}
+```
+
+| key | default | meaning |
+|---|---|---|
+| `all` | false | every net (`"rip_existing": true` is short for this) |
+| `nets`, `classes` | none | the nets matching these regexes, the nets of these netclasses |
+| `flagged` | none | the nets the checks flag on the board as it is, before the first stage: `em` (`pcb-router em-check`: a victim over its crosstalk budget; needs `electrical`), `layout` (`layout-check`: an error that names a net, such as a track in a keep-out region, off its reference plane or without its fence; needs `layout_rules`), `drc` (KiCad DRC: a track or via in a clearance, short, crossing, hole or edge clearance violation). `true`: all three. The log lists each net and why |
+| `flagged_nets` | none | more nets by name, e.g. from a check run elsewhere (the run adds the ones it finds here) |
+| `locked` | none | net regexes whose board copper stays. `protect` and `protect_classes` (RF by default, unless `classes` names the class) count as locked too |
+| `honor_locked` | true | a track or via locked in KiCad stays |
+| `enabled` | true | false turns it off and keeps the rest |
+
+The selected nets' tracks go when a rip rule of the stage matches them: the stage's own nets
+(`rip_stage_nets`, on by default) or `rip`. The apply step removes the same tracks from the output board and
+keeps the locked ones. The unblock step and the hotspot phase still leave board tracks alone. A stage routes the flagged nets with
+the net selector `{"flagged": true}` (next to `match`, `touching`, ...), e.g. a stage that only re-routes them:
+
+```json
+"rip_existing": {"flagged": ["em"]},
+"stages": [{"name": "fix", "nets": {"flagged": true}, "layers": ["F.Cu", "B.Cu"], "vias": "all", "iters": 120}]
+```
+
+A stage may set its own `rip_existing` (`false` keeps the board copper fixed in that stage). With
+`electrical`, the copper that stays (the board's other tracks, earlier stages) counts as aggressor and victim
+for the nets being routed, so a victim is moved away from a fixed aggressor.
 
 ## parts
 
@@ -336,6 +371,8 @@ Buses, fan-out entries and `finish` accept these. Their defaults are usually rig
 | `swap_p`, `reloc_p` | how eagerly crossing nets swap pins and failing nets move to spare pins |
 | `viacost`, `turn`, `pmax` | search costs |
 | `unblock` | default true: rip or move what walls in a net before routing |
+| `rip_existing` | the board tracks this stage's rip rules may take, as the top-level key (which applies when the stage has none); `false`: fixed in this stage |
+| `nets.flagged` | true: the stage also routes the nets `rip_existing.flagged` found |
 | `lock` | default true: the stage's copper is locked in the output, so later rounds leave it alone |
 | `pairs` | `"auto"` (nets `X_P`/`X_N` or `X+`/`X-`) or `[[P, N], ...]`: route each pair together, at the netclass `diff_pair_width` / `diff_pair_gap`, with via pairs. Needs two pads per net; anything else is routed as two nets |
 | `pair_width`, `pair_gap` | override the netclass pair width and gap |

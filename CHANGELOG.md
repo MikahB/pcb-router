@@ -72,6 +72,12 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   area are routing costs, and nets over their crosstalk budget are routed again. report.md gets an
   "Electrical" section (`electrical.json`), and `pcb-router em-check` reports any board. Closed-form
   models, checked against a 2D field solver (`pcb-router docs electrical`).
+- `rip_existing` (route.json, also per stage): the router may rip up and route again the tracks a board
+  already has, for every net, for nets or net classes, or for the nets the checks flag (`em-check`,
+  `layout-check`, KiCad DRC; a stage routes them with `nets: {"flagged": true}`). The default is unchanged:
+  board copper is fixed. KiCad's locked flag, `locked` nets and `protect` / `protect_classes` keep their
+  copper, and the apply step only removes what the stages ripped. With `electrical`, the copper that stays
+  counts as aggressor and victim of the nets being routed.
 
 ## 0.1.0a1
 
