@@ -34,9 +34,11 @@ def test_example_routes_end_to_end(tmp_path):
     # the kept round (a worse last round is discarded); 13 on KiCad 10 / macOS, mostly power pads out of
     # their plane's reach. The margin is for run-to-run and platform differences.
     assert min(d['unconnected_real'] for d in drcs) <= 25, [d['unconnected_real'] for d in drcs]
-    # no KiCad violation from our copper (the kept dangling end of a net still open is an open end, not one)
-    assert not any(d.get('ours') for d in drcs), [(d.get('ours'), [(x['type'], x['net'], x['stage'], x['at']) for x in d.get('ours_list', [])],
-                                                   d.get('unconnected_nets')) for d in drcs if d.get('ours')]
+    # no KiCad violation from our copper on the board the run hands over (the last round kept: the cleanup's).
+    # Rounds before it may still carry a dangling end: the cleanup at the end removes those, by design.
+    final = [r['drc'] for r in rep['rounds'] if r.get('drc') and not r.get('discarded')][-1]
+    assert not final.get('ours'), (final.get('ours'), [(x['type'], x['net'], x['stage'], x['at']) for x in final.get('ours_list', [])],
+                                   final.get('unconnected_nets'))
     assert (d / 'route-out' / 'routed.kicad_pcb').exists() and (d / 'route-out' / 'assign.json').exists()
     # the finish keeps a checkpoint: running again with nothing changed continues from it (here: all done)
     # and writes the same board
