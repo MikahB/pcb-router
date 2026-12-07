@@ -1,6 +1,6 @@
 name: regress
 # Routes the quick subset of the real-board regression suite (regress/README.md) with KiCad 10 and compares it
-# with regress/baseline-ci.json. Manual only (Actions tab or `gh workflow run regress.yml`): the full suite and
+# with regress/cases/baseline-ci.json. Manual only (Actions tab or `gh workflow run regress.yml`): the full suite and
 # the large boards run locally (`make regress`). Run times are not compared here (a shared runner is not the Mac
 # the timings come from). The first run, or one after an intended change, sets update_baseline and commits the
 # baseline-ci.json from the uploaded artifact.
@@ -12,7 +12,7 @@ on:
         type: string
         default: ""
       update_baseline:
-        description: "Write the result as regress/baseline-ci.json (in the artifact; commit it yourself)"
+        description: "Write the result as regress/cases/baseline-ci.json (in the artifact; commit it yourself)"
         type: boolean
         default: false
 jobs:
@@ -50,7 +50,7 @@ jobs:
           path: |
             regress/work/results.md
             regress/work/results.json
-            regress/baseline-ci.json
+            regress/cases/baseline-ci.json
             regress/work/*/run.log
             regress/work/*/route-out/report.md
           if-no-files-found: ignore

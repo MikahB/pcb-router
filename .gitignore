@@ -9,3 +9,4 @@ out/
 build/
 bench-out/
 regress/work/
+regress/local/

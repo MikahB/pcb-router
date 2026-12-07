@@ -55,6 +55,8 @@ BASE_ROUTE = {'board': 'board.kicad_pcb', 'project': 'board.kicad_pro', 'out': '
 # ------------------------------------------------------------------------------------------------ cases
 def case_dirs(extra):
     dirs = [os.path.join(HERE, 'cases')]
+    if os.path.isdir(os.path.join(HERE, 'local')):          # git-ignored: private cases on this machine
+        dirs.append(os.path.join(HERE, 'local'))
     for d in (extra or []) + [x for x in os.environ.get('PCB_ROUTER_REGRESS_CASES', '').split(os.pathsep) if x]:
         if os.path.isdir(d) and os.path.abspath(d) not in map(os.path.abspath, dirs):
             dirs.append(d)
