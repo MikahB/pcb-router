@@ -468,7 +468,7 @@ def main():
                         'x': T(f.GetPosition().x), 'y': T(f.GetPosition().y), 'sheet': f.GetSheetfile(),
                         'bbox': [T(bb.GetLeft()), T(bb.GetTop()), T(bb.GetRight()), T(bb.GetBottom())],
                         'zone_connection': int(f.GetLocalZoneConnection()), 'fpid': str(f.GetFPIDAsString()),
-                        'locked': f.IsLocked(), 'crtyd': crtyd_rings(f), 'models': models_of(f),
+                        'locked': f.IsLocked(), 'crtyd': crtyd_rings(f), 'models': models_of(f), 'rot': f.GetOrientationDegrees(),
                         'fields': {x.GetName(): x.GetText() for x in f.GetFields()
                                    if x.GetName() not in ('Reference', 'Value', 'Footprint', 'Datasheet')}})
             for t in [f.Reference(), f.Value()] + [g for g in f.GraphicalItems() if g.Type() == pcbnew.PCB_TEXT_T]:

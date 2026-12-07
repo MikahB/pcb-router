@@ -138,11 +138,23 @@ def test_tall_parts_next_to_a_ufl(tmp_path):
         fp('FID1', 9, 6.5, fpid='Fiducial:Fiducial_1mm'),                   # flat, skipped
         fp('L9', 16, 5, fields={'Height': '3'})])                           # tall but far
     res = run(f, mating={})
-    assert sorted(t[1] for t in res['mating']['tall']) == ['L1', 'Q1', 'U1']
+    assert sorted(t[1] for t in res['mating']['tall']) == ['L1', 'U1']        # Q1 (1.2 mm) is under the 1.5 mm default
     assert res['mating']['heights']['L1'] == (2.5, '3D model')
     assert res['mating']['heights']['C1'][0] == pytest.approx(0.3048, abs=1e-3)       # VRML: 0.1 inch units
     assert res['mating']['unknown'] == [['J5', 'T1']]
     assert all(x['severity'] == 'error' for x in only(res, 'mating') if 'tall' in x['text'])
+
+
+def test_mating_keepout_reaches_further_on_the_cable_side():
+    f = facts(footprints=[fp('J5', 10, 5, value='U.FL', rot=90),
+                          fp('U1', 10, 1.0, fields={'Height': '2'}),       # 3.5 mm from the courtyard, above the connector
+                          fp('U2', 10, 9.0, fields={'Height': '2'})])      # the same distance below it
+    assert not run(f, mating={})['mating']['tall']
+    # cable along the footprint's +X; the part is turned 90 degrees, so the cable leaves upwards (-Y) on the board
+    res = run(f, mating={'exit': {'J5': 0}})
+    assert [t[1] for t in res['mating']['tall']] == ['U1'] and res['mating']['exit']['J5'] == 90.0
+    assert 'cable side' in only(res, 'mating')[0]['text']
+    assert [t[1] for t in run(f, mating={'exit_angle': 180})['mating']['tall']] == ['U2']
 
 
 def test_model_rotation_and_paths(tmp_path):

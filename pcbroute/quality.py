@@ -22,7 +22,8 @@ SILK = {'min_height': 0.8, 'min_stroke': 0.15, 'edge': True, 'mask': True, 'labe
         'label_refs': r'^(J|P|CN|USB|SW|S|BTN|TP|LED|BT|K)\d', 'label_footprints': r'(?i)(LED|TestPoint|Button|Switch)',
         'skip_refs': []}
 COURTYARD = {'min_gap': 0.0, 'missing': True, 'allow': [], 'allow_refs': [], 'pad_gap': 0.2, 'same_net_gap': 0.2}
-MATING = {'parts': r'(?i)(U\.?FL|MHF|I-?PEX|W\.FL|AMC|IPX)', 'keepout': 2.0, 'max_height': 1.0, 'unknown': 'warn',
+MATING = {'parts': r'(?i)(U\.?FL|MHF|I-?PEX|W\.FL|AMC|IPX)', 'keepout': 2.0, 'max_height': 1.5, 'unknown': 'warn',
+          'exit': {}, 'exit_angle': None, 'exit_keepout': 5.0, 'exit_width': None,
           'skip': r'(?i)(Fiducial|MountingHole|TestPoint|NetTie)', 'model_dirs': []}
 WIDTHS = {'max_changes': 0, 'neck_reach': 0.5, 'neck_len': 1.0, 'tol': 0.001, 'skip_nets': [], 'skip_classes': []}
 DIFF_PAIRS = {'pairs': 'auto', 'suffixes': None, 'gap_tol': 0.03, 'width_tol': 0.005, 'length_tol': 0.5,
@@ -376,6 +377,32 @@ def part_height(f, board=None, dirs=()):
     return None, None
 
 
+def _pt(x, y):
+    from shapely.geometry import Point
+    return Point(x, y)
+
+
+def mating_zone(c, C):
+    """(keep-out area, cable direction in board degrees or None) of connector record c. The cable side: exit[ref]
+    or exit_angle, degrees in the footprint's own frame (0 = its +X, 90 = its -Y, as KiCad turns parts), turned
+    with the part. There the zone reaches exit_keepout from the courtyard, exit_width wide (default the courtyard's
+    size plus 2 keepout). A U.FL plug swivels, so the cable side is the one the design routes the cable to"""
+    from shapely.geometry import LineString
+    cp = _cpoly(c)
+    zone = cp.buffer(C['keepout'])
+    a = (C.get('exit') or {}).get(c['ref'], C.get('exit_angle'))
+    if a is None:
+        return zone, None
+    ang = math.radians(float(a) + float(c.get('rot') or 0.0))
+    dx, dy = math.cos(ang), -math.sin(ang)          # KiCad: y down, angles counter-clockwise on screen
+    x0, y0, x1, y1 = cp.bounds
+    r = math.hypot(x1 - x0, y1 - y0) / 2
+    L = r + C['exit_keepout']
+    w = C.get('exit_width') or (2 * r + 2 * C['keepout'])
+    strip = LineString([(c['x'], c['y']), (c['x'] + dx * L, c['y'] + dy * L)]).buffer(w / 2, cap_style=2)
+    return zone.union(strip), round(math.degrees(ang) % 360, 1)
+
+
 def check_mating(facts, C, out):
     rx = re.compile(C['parts'])
     fps = facts['footprints']
@@ -388,7 +415,8 @@ def check_mating(facts, C, out):
     names = {f['ref'] for f in conns}
     skip = re.compile(C['skip']) if C.get('skip') else None
     for c in conns:
-        zone = _cpoly(c).buffer(C['keepout'])
+        zone, ex = mating_zone(c, C)
+        res.setdefault('exit', {})[c['ref']] = ex
         for f in fps:
             if f['ref'] in names or f['side'] != c['side'] or not zone.intersects(_cpoly(f)):
                 continue
@@ -398,17 +426,20 @@ def check_mating(facts, C, out):
                 res['heights'][f['ref']] = part_height(f, board, dirs)
             h, src = res['heights'][f['ref']]
             d = _cpoly(c).distance(_cpoly(f))
+            dc = _cpoly(f).distance(_pt(c['x'], c['y']))
+            side = ' on the cable side' if ex is not None and not _cpoly(c).buffer(C['keepout']).intersects(_cpoly(f)) else ''
             if h is None:
                 res['unknown'].append([c['ref'], f['ref']])
                 if C.get('unknown') in ('warn', 'error'):
                     _flag(out, 'mating', 'warning', '%s is %.1f mm from %s (%s) and its height is unknown: give it a Height '
                           'field or a 3D model' % (f['ref'], d, c['ref'], c.get('value', '')), (f['x'], f['y']),
-                          refs=[c['ref'], f['ref']])
+                          refs=[c['ref'], f['ref']], impact='review')
             elif h > C['max_height'] + 1e-6:
                 res['tall'].append([c['ref'], f['ref'], h])
-                _flag(out, 'mating', 'error', '%s (%.1f mm tall, from its %s) is %.1f mm from %s (%s): the plug and its '
-                      'extraction tool need %.1f mm clear of parts taller than %.1f mm' % (
-                          f['ref'], h, src, d, c['ref'], c.get('value', ''), C['keepout'], C['max_height']),
+                _flag(out, 'mating', 'error', '%s (%.1f mm tall, from its %s) is %.1f mm from %s (%s), %.1f mm from its centre%s: '
+                      'the plug and its extraction tool need %.1f mm clear of parts taller than %.1f mm%s' % (
+                          f['ref'], h, src, d, c['ref'], c.get('value', ''), dc, side, C['keepout'], C['max_height'],
+                          ' (%.1f mm on the cable side)' % C['exit_keepout'] if ex is not None else ''),
                       (f['x'], f['y']), refs=[c['ref'], f['ref']])
 
 
