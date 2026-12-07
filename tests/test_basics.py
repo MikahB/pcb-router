@@ -271,6 +271,7 @@ def test_plain_pass_fans_out_only_its_own_power_net(tmp_path, monkeypatch):
         seen.append((st.get('fanout') or {}).get('nets'))
         return {'segs': {}, 'vias': {'OTHER': [1]}}     # copper of another net only: no route for this one
     monkeypatch.setattr(m, 'run_stage', run_stage)
+    monkeypatch.setattr(m, 'islands', lambda *a, **k: [])        # no KiCad: the board file doesn't exist, so no pieces
     monkeypatch.setattr(m, 'apply', lambda *a, **k: (_ for _ in ()).throw(AssertionError('applied')))
     d = {'unconnected': 2, 'unconnected_real': 2, 'violations': {}, 'unconnected_nets': ['+3V3', 'SIG']}
     m.plain_pass(cfg, type('A', (), {'jobs': 1})(), str(tmp_path / 'b.kicad_pcb'), d, [], {'stages': [], 'rounds': []})
@@ -292,6 +293,7 @@ def test_plain_pass_routes_power_pairs_end_to_end(tmp_path, monkeypatch):
         rejoin.append(st['nets'].get('rejoin'))
         return {'segs': {}, 'vias': {}}
     monkeypatch.setattr(m, 'run_stage', run_stage)
+    monkeypatch.setattr(m, 'islands', lambda *a, **k: [])        # no KiCad: the board file doesn't exist, so no pieces
     tr = lambda x: {'k': 'track', 'x': x, 'y': 0.0, 'layer': 'B.Cu'}
     raw = [{'net': '+3V3', 'items': [tr(1.0), tr(2.0)]},
            {'net': '+3V3', 'items': [tr(3.0), {'k': 'zone', 'x': 3.0, 'y': 1.0}]},      # to a zone: the fan-out's job
