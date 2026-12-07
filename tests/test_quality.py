@@ -244,6 +244,29 @@ def test_drc_gate():
     assert not Q.gate(None)['passed']
 
 
+def test_drc_gate_strict_profile(tmp_path):
+    from pcbroute import drc as D
+    pro = tmp_path / 'b.kicad_pro'
+    pro.write_text('{"board": {"design_settings": {"rule_severities": {"silk_edge_clearance": "ignore", '
+                   '"track_dangling": "warning", "missing_courtyard": "ignore"}}}}')
+    assert D.ignored(str(pro)) == ['missing_courtyard', 'silk_edge_clearance']
+    assert D.STRICT['track_dangling'] == 'error' and D.STRICT['silk_edge_clearance'] == 'error'
+
+    def v(t, desc, x=1.0, y=2.0):
+        return {'type': t, 'items': [{'description': desc, 'pos': {'x': x, 'y': y}}]}
+    d = {'violations': {}, 'ours': {}, 'pre': {}, 'open_ends': 0, 'unconnected_real': 1, 'unconnected_nets': ['/SPI_CS']}
+    strict = {'violations': {'track_dangling': 2, 'silk_edge_clearance': 3},
+              'items': [v('track_dangling', 'Track [GND] on F.Cu, length 0.67 mm'),
+                        v('track_dangling', 'Track [/SPI_CS] on B.Cu, length 0.10 mm'),
+                        v('silk_edge_clearance', 'Text "U3" on F.Silkscreen')]}
+    g = Q.gate(d, None, strict, D.ignored(str(pro)))
+    assert not g['passed'] and g['failures'] == ['1 track_dangling (first: GND at 1.00, 2.00)']   # a stub on a routed net
+    assert g['open'][0] == '1 dangling ends of partial routes'                                  # SPI_CS is still open
+    assert g['strict']['silk_edge_clearance'] == 3 and g['ignored'] == ['missing_courtyard', 'silk_edge_clearance']
+    strict['items'] = strict['items'][1:]
+    assert Q.gate(d, None, strict)['passed']
+
+
 def test_report_lines_mention_the_new_checks():
     f = facts(footprints=[fp('C1', 5, 5), fp('C2', 5.8, 5)])
     f['silk'] = [text('U9', 'U9', 19.8, 5)]

@@ -29,7 +29,9 @@ WIDTHS = {'max_changes': 0, 'neck_reach': 0.5, 'neck_len': 1.0, 'tol': 0.001, 's
 DIFF_PAIRS = {'pairs': 'auto', 'suffixes': None, 'gap_tol': 0.03, 'width_tol': 0.005, 'length_tol': 0.5,
               'max_uncoupled': 3.0, 'step': 0.1, 'per_class': {}}
 GATE = {'fail_on': ['shorting_items', 'tracks_crossing', 'track_dangling', 'via_dangling', 'clearance',
-                    'hole_clearance', 'copper_edge_clearance', 'hole_to_hole'], 'unconnected': False, 'exit_code': 3}
+                    'hole_clearance', 'copper_edge_clearance', 'hole_to_hole'],
+        'fail_any': ['shorting_items', 'tracks_crossing', 'track_dangling', 'via_dangling'],
+        'strict': True, 'unconnected': False, 'exit_code': 3}
 DEFAULTS = {'silk': SILK, 'courtyard': COURTYARD, 'mating': MATING, 'widths': WIDTHS, 'diff_pairs': DIFF_PAIRS}
 
 KICAD_MODELS = ['/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels', '/usr/share/kicad/3dmodels',
@@ -602,12 +604,16 @@ def check_pairs(facts, P, cls, out):
 
 # --- the DRC gate after routing -------------------------------------------------------------------------------------
 
-def gate(d, cfg=None):
-    """the routed board's KiCad DRC (drc_summary with added) against the gate (route.json "drc_gate"):
-    {'passed', 'failures': [text], 'open': [text], 'exit_code'}. Fails on violations of fail_on that our copper
-    caused. What is left open (unconnected items that are not zone-to-zone, the dangling ends of partial routes
-    kept on purpose) is listed in 'open', and fails the gate too when drc_gate.unconnected is true. None when the
-    gate is off (drc_gate: false)"""
+def gate(d, cfg=None, strict=None, ignored=()):
+    """the routed board's KiCad DRC against the gate (route.json "drc_gate"): {'passed', 'failures': [text],
+    'open': [text], 'strict': {type: n}, 'ignored': [check], 'exit_code'}.
+    d: drc_summary with added (ours vs pre-existing). strict: drc() of the same board with drc.STRICT forced on (the
+    checks a project may ignore, e.g. silk_edge_clearance, missing_courtyard, dangling tracks as errors).
+    Fails on violations of fail_on that our copper caused, and on any of fail_any in the strict run (dangling
+    tracks and vias, shorts, crossings, whoever made them), except the dangling ends of nets still unconnected
+    (partial routes kept on purpose). What is left open (those ends, unconnected items that are not
+    zone-to-zone) is listed in 'open', and fails the gate too with drc_gate.unconnected. None when the gate is off"""
+    from .drc import item
     G = (cfg or {}).get('drc_gate', {})
     if G is False:
         return None
@@ -617,13 +623,31 @@ def gate(d, cfg=None):
     fails, opn = [], []
     ours = d.get('ours', d.get('violations', {}))
     for k in G['fail_on']:
-        if ours.get(k):
-            fails.append('%d %s from our copper' % (ours[k], k))
-    if d.get('open_ends'):
-        opn.append('%d dangling ends of partial routes' % d['open_ends'])
+        if ours.get(k) and not (strict and k in G['fail_any']):
+            fails.append('%d %s%s' % (ours[k], k, ' from our copper' if 'ours' in d else ''))
+    res = {'ignored': list(ignored)}
+    open_nets = set(d.get('unconnected_nets', []))
+    ends = d.get('open_ends', 0)
+    if strict:
+        res['strict'] = dict(strict['violations'])
+        partial = 0
+        for k in G['fail_any']:
+            its = [v for v in strict['items'] if v['type'] == k]
+            if k in ('track_dangling', 'via_dangling'):
+                part = [v for v in its if any(item(i).get('net') in open_nets for i in v.get('items', []))]
+                its = [v for v in its if v not in part]
+                partial += len(part)
+            if its:
+                at = item(its[0]['items'][0]) if its[0].get('items') else {}
+                fails.append('%d %s (first: %s at %.2f, %.2f)' % (len(its), k, _short(at.get('net', '')) or '?',
+                                                                  at.get('x', 0), at.get('y', 0)))
+        ends = partial
+    if ends:
+        opn.append('%d dangling ends of partial routes' % ends)
     if d.get('unconnected_real'):
         nets = d.get('unconnected_nets', [])
         opn.append('%d unconnected (%s)' % (d['unconnected_real'], ', '.join(_short(n) for n in nets[:8]) + (' ...' if len(nets) > 8 else '')))
     if G['unconnected']:
         fails += opn
-    return {'passed': not fails, 'failures': fails, 'open': opn, 'exit_code': G['exit_code']}
+    res.update(passed=not fails, failures=fails, open=opn, exit_code=G['exit_code'])
+    return res

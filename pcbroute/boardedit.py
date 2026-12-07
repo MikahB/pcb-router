@@ -359,6 +359,25 @@ def _extract(board, cfg=None):
     return b
 
 
+def drc_gate(board, cfg=None):
+    """the DRC gate (quality.gate) on any board: KiCad's DRC as the project sets it and with the strict profile"""
+    from . import kicad
+    from .drc import STRICT, drc, ignored
+    from .quality import gate
+    pro = _project(board, cfg)
+    cli = kicad.require_cli(cfg or {})
+    d = drc(board, pro, cli)
+    if d is None:
+        raise EditError('KiCad DRC failed on %s' % board)
+    real = [u for u in d['unconnected'] if not all(i['k'] == 'zone' for i in u['items'])]
+    summ = {'unconnected': len(d['unconnected']), 'unconnected_real': len(real), 'violations': d['violations'],
+            'unconnected_nets': sorted({u['net'] for u in real})}
+    g = gate(summ, dict(cfg or {}, drc_gate=dict((cfg or {}).get('drc_gate') or {})), drc(board, pro, cli, force=STRICT),
+             ignored(pro))
+    g['project_violations'] = d['violations']
+    return g
+
+
 def _project(board, cfg):
     own = os.path.splitext(board)[0] + '.kicad_pro'
     if os.path.exists(own):

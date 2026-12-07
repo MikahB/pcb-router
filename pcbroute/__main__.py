@@ -15,6 +15,7 @@ from .stage import run_scenario, score, rip_fn, apply_assign, move_part, stage_r
 from .rules import Rules
 
 from . import kicad
+from .drc import STRICT as STRICT_NAMES
 HERE = os.path.dirname(os.path.abspath(__file__))
 from .config import POWER
 
@@ -980,7 +981,12 @@ def run(cfg, a):
         log('warning: could not refill the zones of %s (%s): refill them in KiCad (B) before plotting' % (final, e))
     report['final'] = final
     from .quality import gate
-    report['gate'] = gate(d, cfg)
+    from .drc import STRICT, drc as kdrc, ignored
+    gcfg = cfg.get('drc_gate', {})
+    strict = None
+    if gcfg is not False and (gcfg or {}).get('strict', True) and d is not None:
+        strict = kdrc(final, cfg.get('project'), kcli(cfg), force=STRICT)      # the checks the project ignores, on
+    report['gate'] = gate(d, cfg, strict, ignored(cfg.get('project') or ''))
     if report['gate']:
         g = report['gate']
         log('DRC gate %s%s%s' % ('passed' if g['passed'] else 'FAILED: ' + '; '.join(g['failures']),
@@ -1093,6 +1099,10 @@ def report_md(rep):
         L += ['- ' + x for x in g['failures']]
         if g['open'] and g['passed']:
             L.append('Left open (fails the gate with drc_gate.unconnected): ' + '; '.join(g['open']))
+        if g.get('ignored'):
+            L.append('The project turns these KiCad checks off: %s. The gate ran them anyway (strict profile): %s.' % (
+                ', '.join(g['ignored']), ', '.join('%s %d' % (k, g.get('strict', {}).get(k, 0)) for k in g['ignored']
+                                                   if k in STRICT_NAMES) or 'none of them in the strict profile'))
     L += ['', '## KiCad DRC per round', '']
     for r in rep['rounds']:
         L.append('- `%s`: %s%s' % (os.path.basename(r['board']), short(r['drc']), ' (worse, discarded)' if r.get('discarded') else ''))

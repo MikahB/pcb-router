@@ -34,7 +34,7 @@ def add_parsers(sub):
     add_edit_parsers(sub)
 
 
-EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
+EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'drc-gate', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
 
 
 def _xy(s):
@@ -75,6 +75,9 @@ def add_edit_parsers(sub):
                        'fences, group spacing, RF ground pads) on a board (read-only)')
     common(s, out=False)
     s.add_argument('--rules', help='a JSON file with the "layout_rules" (instead of, or on top of, the --config ones)')
+    s = sub.add_parser('drc-gate', help='KiCad DRC as the post-route gate: the project\'s checks and the strict profile '
+                       '(the checks a project may turn off, back on); exit 3 when it fails (read-only)')
+    common(s, out=False)
     s = sub.add_parser('fence', help='write a copy of the board with ground via fences along the RF tracks')
     common(s)
     s.add_argument('--rules', help='a JSON file with the "layout_rules" (instead of, or on top of, the --config ones)')
@@ -165,6 +168,18 @@ def _print_edit(cmd, r, as_json):
         from .layoutrules import report_lines
         print('\n'.join(report_lines(r, max_lines=10 ** 6)))
         return
+    if cmd == 'drc-gate':
+        print('DRC gate %s' % ('passed' if r['passed'] else 'FAILED'))
+        for x in r['failures']:
+            print('  - ' + x)
+        if r['open']:
+            print('  open: ' + '; '.join(r['open']))
+        print('the project\'s DRC: ' + (', '.join('%s %d' % kv for kv in sorted(r['project_violations'].items())) or 'clean'))
+        if r.get('ignored'):
+            print('checks the project turns off: ' + ', '.join(r['ignored']))
+        if r.get('strict') is not None:
+            print('strict profile: ' + (', '.join('%s %d' % kv for kv in sorted(r['strict'].items())) or 'clean'))
+        return
     if cmd == 'fence':
         print('%d fence vias (%s, via %.2f/%.2f) along %d RF nets; %d spots refused (copper, holes, edge)%s' % (
             len(r['vias']), r['net'], r['via'][0], r['via'][1], len(r['nets']), r['refused'],
@@ -251,6 +266,8 @@ def dispatch_edit(a):
                 r = E.layout_check(a.board, cfg=cfg)
             else:
                 r = E.fence(a.board, None if a.dry_run else a.out, cfg=cfg)
+        elif a.cmd == 'drc-gate':
+            r = E.drc_gate(a.board, cfg=cfg)
         elif a.cmd == 'rip-drc':
             r = E.rip_drc(a.board, a.out, drc=a.drc, types=a.types, refs=a.refs, uuids=a.uuids, cfg=cfg)
         elif a.cmd == 'swap-footprint':
@@ -280,6 +297,8 @@ def dispatch_edit(a):
     _print_edit(a.cmd, r, a.json)
     if a.cmd == 'sync' and r.get('ok') is False:
         sys.exit(1)
+    if a.cmd == 'drc-gate' and not r['passed']:
+        sys.exit(r['exit_code'] or 0)
 
 
 def dispatch(a):
