@@ -134,6 +134,7 @@ add `"env": {"KICAD_PYTHON": "...", "KICAD_CLI": "..."}`.
 | `diagnose` | why nets are open on any routed board, e.g. one edited by hand |
 | `viaspot`, `near` | free spots for a via of a net in a box; what is in a box on every layer |
 | `decap_check` | is every decoupling cap at the power pin it serves (read-only; also in each run's report) |
+| `layout_check` | the layout rules of an RF / mixed-signal board: keep-out regions per net class, reference planes of single-ended fast nets, RF via fences, TX/RX spacing, solid RF ground pads (read-only; also in each run's report) |
 | `rip_drc`, `move_part`, `swap_footprint`, `swap_pin`, `add_via`, `add_track` | board changes between runs, each written to a new file (never the input, never a board KiCad has open) and logged in `board-changes.jsonl` |
 | `straighten` | fewer, straighter tracks on a routed board: 0/45/90 degree pieces between pads, vias and branches, checked with KiCad's DRC (also `finish.straighten` in a run) |
 | `sync` | carry the routed copy into the KiCad project: board and rules, pin swaps into the schematic and the XDC, part fields, net names; checked against the project as it was (backs up first; refused while KiCad has it open) |
@@ -152,9 +153,11 @@ pcb-router run route.json --jobs 12              # route, apply, KiCad DRC, fini
 pcb-router diagnose route.json routed.kicad_pcb  # why nets on a board are still unconnected
 pcb-router straighten route-out/routed.kicad_pcb straight.kicad_pcb   # straighter copper, checked with DRC
 pcb-router sync straight.kicad_pcb ~/kicad/myboard --dry-run         # what would go into your project
+pcb-router layout-check board.kicad_pcb --config route.json          # RF / mixed-signal layout rules
+pcb-router fence board.kicad_pcb fenced.kicad_pcb --config route.json   # ground via fences along RF tracks
 ```
 
-The board-change helpers are commands too: `viaspot`, `near`, `decap-check`, `rip-drc`, `move-part`,
+The board-change helpers are commands too: `viaspot`, `near`, `decap-check`, `layout-check`, `fence`, `rip-drc`, `move-part`,
 `swap-footprint`, `swap-pin`, `add-via`, `add-track` (`--help` on each; when to use them:
 [troubleshooting.md](https://github.com/embeddedci-com/pcb-router/blob/main/pcbroute/docs/troubleshooting.md), section 4).
 `pcb-router docs` prints the config reference, the troubleshooting playbook and the LLM guide.

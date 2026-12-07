@@ -618,9 +618,10 @@ def router_rules(cfg, board, netclass, nets, layers, width=None):
         for n in nets:
             if ok(n, netclass(n)):
                 continue
-            if any(G.contains(Point(x, y)) for x, y in pads_of.get(n, [])):
-                continue          # its own pads are inside: it has to go in (layout-check names the part)
-            out.setdefault(n, []).append((tuple(lays), grow(G, n), None if hard else r['cost']))
+            # a net with a pad inside has to go in (layout-check names the part): it pays for every cell instead, so
+            # it takes the shortest way to that pad and runs nowhere else in the region
+            inside = any(G.contains(Point(x, y)) for x, y in pads_of.get(n, []))
+            out.setdefault(n, []).append((tuple(lays), grow(G, n), r['cost'] if inside or not hard else None))
     outline = rings_poly(board.get('outline'))
     for rule in S['reference']:
         if rule['mode'] not in ('require', 'prefer'):
@@ -670,7 +671,6 @@ def router_rules(cfg, board, netclass, nets, layers, width=None):
             for n in nets:
                 if sel(n, netclass(n)) or gnd.search(n):
                     continue
-                if any(G.contains(Point(x, y)) for x, y in pads_of.get(n, [])):
-                    continue
-                out.setdefault(n, []).append((tuple(layers), G, None))
+                inside = any(G.contains(Point(x, y)) for x, y in pads_of.get(n, []))
+                out.setdefault(n, []).append((tuple(layers), G, F.get('cost', 20.0) if inside else None))
     return out

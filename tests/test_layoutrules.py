@@ -305,3 +305,14 @@ def test_stage_applies_the_layout_rules(tmp_path):
         for t in np.linspace(0, 1, 11):
             x = a[0] + (bb[0] - a[0]) * t; y = a[1] + (bb[1] - a[1]) * t
             assert not (8.5 <= x <= 11.0 and 6.5 <= y <= 10.0), (x, y)
+
+
+def test_a_net_with_a_pad_in_the_region_pays_instead(tmp_path):
+    b, R, r = router_board(tmp_path)
+    b['pads'].append({'ref': 'U4', 'n': '1', 'net': '/X', 'x': 16, 'y': 8, 'side': 'F', 'th': False, 'layers': ['F.Cu'], 'fn': '', 'type': ''})
+    rr = LR.router_rules(rules(regions=[{'name': 'RF end', 'box': [12, 6, W, H], 'cost': 9.0}], fence=False), b, R.netclass,
+                         ['/X'], ['F.Cu', 'B.Cu'], width=R.width)
+    assert [c for _, _, c in rr['/X']] == [9.0]
+    r.set_net_rules(rr)
+    j, i = at(r, 15, 8)
+    assert r.fb('/X')[0, j, i] and r.net_extra['/X'][0, j // 2, i // 2] == pytest.approx(9.0)

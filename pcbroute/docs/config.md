@@ -62,7 +62,8 @@ pins, and which layers the bus may use.
 | `rotate`, `rotate_max_pads` | false, 4 | moves may also turn parts with at most this many pads by 90 / 180 / 270 degrees (in place or with an offset); apply turns the footprint about its origin |
 | `placement` | slack 1.5, decap_slack 0.5 | where a moved part may go: each of its pads may end up at most `slack` mm further from the nearest other pad of its net than before (`decap_slack` for a capacitor on a power net, so a decap stays at its pin; ground pads don't count). `near: [{refs, to, max}]` keeps parts within `max` mm of another part, e.g. `{"refs": "^U3$", "to": "U1", "max": 12}` for a flash near its FPGA. The trade-off: looser limits find room more often, at the cost of longer traces and weaker decoupling |
 | `diagnose` | true | try each net still unconnected once more and say why it fails (report and PNGs) |
-| `decap` | true | after a run, check that every decoupling cap is still at the power pin it serves (report.md "Decoupling", `decap.json`; also `pcb-router decap-check`): `{"max_mm": 3, "bulk_mm": 8, "small_uf": 1}` and the regexes `cap_refs`, `ic_refs`, `choke_refs`, `ground`; `false` turns it off |
+| `decap` | true | after a run, check that every decoupling cap is still at the power pin it serves (report.md "Decoupling", `decap.json`; also `pcb-router decap-check`): `{"max_mm": 3, "bulk_mm": 8, "small_uf": 1}` and the regexes `cap_refs`, `ic_refs`, `choke_refs`, `ground`; `limits`: `[{"mm": 2, "nets": "1V3", "max_uf": 0.1}]`, a limit per supply, value (`max_uf`, `min_uf`) or ref, first match wins; `at_choke`: `"warn"` (a cap whose nearest supply pad is a choke or ferrite, past its limit from the IC pin, is a warning) or `"note"`; `false` turns it off |
+| `layout_rules` | none | rules for mixed-signal and RF boards per net class and region: keep-out regions, reference planes for single-ended fast nets, RF via fences, spacing between part groups, solid RF ground pads; see [Layout rules](#layout-rules) |
 | `rip`, `moves` | none | manual changes to the input: `{"nets": [regex], "region": [x0, y0, x1, y1]}`, `{"ref": "C5", "dx": 0.5, "dy": 0, "rot": 90}` (`rot` optional, degrees, turned about the footprint origin before the shift) |
 | `parts` | | see below |
 | `buses` | | see below |
@@ -103,6 +104,7 @@ board is never written; the copy is `<out>/work.kicad_pcb`, rebuilt only when th
 | `template` | `existing` | `existing`: copy the net's largest zone on that layer (clearance, thermal relief, minimum width, island removal); `none`: a new zone with KiCad's defaults |
 | `clearance`, `min_width` | the template's | mm |
 | `name` | `pcb-router zone <k> <net>` | the zone's name in KiCad |
+| `pad_connection` | the template's | `solid`, `thermal` or `none`: how pads of the net connect to the zone |
 | `drop_close_vias` | `true` | same-net vias inside the zone that are closer than the board's hole-to-hole minimum to another and have no track are removed (the zone made them redundant) |
 
 Then every zone is refilled. The `cleanup` of the input runs in the same step. `pcb-router zones
@@ -113,6 +115,41 @@ planes stage adds the vias. `check` gives an error for an unknown net or layer, 
 or `template: "existing"` with no zone to copy, and a warning when a zone holds no pad of its net (on
 any layer: the planes stage gives a pad on an outer layer a via down to the zone) and touches no via or
 zone of it on that layer (it would stay isolated; the warning names the nearest zone of the net and how far it is) or overlaps another net's zone at the same priority.
+
+## Layout rules
+
+`layout_rules` holds rules for mixed-signal and RF boards. Each rule is written per net class
+(the KiCad project's netclasses; a regex that must match the whole class name, or a KiCad wildcard such
+as `RF_*`) and per region. The router follows them while it routes. `pcb-router layout-check` checks
+any board against them: a board routed by hand, a run's result, the input. The MCP tool
+`layout_check` does the same. `report.md` of a run gets a "Layout rules" section, and `layout.json`
+holds the details.
+
+```json
+"layout_rules": {
+  "regions": [{"name": "RF end", "box": [138.9, 53.9, 161.1, 74.3], "allow_nets": ["^GND$", "^\\+1V3_B$"]}],
+  "reference": [{"classes": ["AD_DATA"], "skip_parts": ["U1", "U2"], "mode": "require"}],
+  "fence": {"pitch": 1.0, "reach": 1.0},
+  "groups": {"sets": {"TX": {"refs": ["T3", "T4", "J9", "J10"]}, "RX": {"refs": ["T1", "T2", "J7", "J8"]}}, "min_gap": 5.0},
+  "pads": {"want": "solid"}
+}
+```
+
+| key | default | |
+|---|---|---|
+| `rf_classes` | `(.*_)?RF(_.*)?` | the RF netclasses: RF, RF_50, RF_DIFF, LORA_RF ... The default for `fence`, `pads` and a region's `allow_classes` |
+| `ground` | GND, AGND, ... | regex of the ground nets |
+| `regions[]` | none | keep-out regions. Give the shape as `poly` (`[[x, y], ...]` mm), `box` (`[x0, y0, x1, y1]`) or `rule_area` (the name of a KiCad rule area on the board, so the region lives in the board). Only nets of `allow_classes` (default: the RF classes) and `allow_nets` (regexes, default: ground) may enter. List the supplies that feed the RF parts there. `layers`: the layers it holds on (default all). `mode`: `keepout` (the router keeps the other nets out), `cost` (they pay `cost` per cell) or `check` (only the check). A net with one of its own pads inside has to enter: it pays `cost` (20) per cell there instead, so it takes the shortest way in. The check names that part as a warning: move it out, or allow its nets |
+| `reference[]` | none | single-ended fast nets (`classes`, `nets`) and their reference plane (`plane_nets`, default ground). The router keeps these nets on each layer's area that has plane fill on an adjacent layer (`mode` `require`; `prefer`: `cost` per cell outside it; `check`: no routing rule). `need`: `either` adjacent layer (default) or `both`, for a stripline between a split power plane and ground. `skip_parts` (regexes, with `skip_margin` mm) exempts BGA fields; the net's own pads and vias are exempt within `own_margin` (0.6 mm, the antipads). The check reports every stretch longer than `min_run` (0.5 mm) with no plane next to it, with the net that is there instead and a stitching cap to suggest. It also reports every place a track crosses the edge of a fill on an adjacent layer (a split, the edge of a pour): an error when the other adjacent layer has no ground there, else listed only. Per layer it gives the share of track with no reference, and the signal layers that have a solid ground plane next to them |
+| `fence` | on | a ground via fence along RF tracks (`classes`, `nets`; default the RF classes). Check: track length with no ground via within `reach` (1 mm) of its edge, outside the RF parts' outlines; flagged past `min_len` (1 mm). Routing (`reserve`, default true): other nets keep out of a strip along the RF copper already on the board, on every layer, so the fence has room. `pcb-router fence board.kicad_pcb out.kicad_pcb` writes a copy with the fence: a via of `net` (GND) every `pitch` mm on both sides, `gap` mm (at least the netclass clearance) from the track's edge, only where it keeps every clearance, lies in a ground fill, and has no ground via close by already. `via`: `[d, drill]`, default the board's. `false` turns it off |
+| `groups` | none | `sets`: named groups of parts (`refs`) and nets (`nets`, `classes`) that must stay apart, e.g. TX and RX. Copper of two sets closer than `min_gap` (5 mm) is an error with nothing between them and a warning with ground vias between |
+| `pads` | `{"want": "solid"}` | the ground pads of RF parts (a part with a pad on an RF net) connect solid to the zone that holds them (the highest priority there), not through thermal reliefs. The check flags the others. `fix` (default true): the router's working copy sets them solid where the pad and its footprint inherit the zone's setting. A setting made on purpose in the footprint is kept and still flagged. `false` turns it off |
+
+Where the decoupling distance lives: `decap` above (`pcb-router decap-check`) checks placement, by
+value and supply with `decap.limits`. Run it after every placement change, the router's own moves
+included. A board's own placement scripts can call `pcb-router decap-check board.kicad_pcb --config
+route.json --json` and stop on an error.
+
 
 ## parts
 

@@ -4,6 +4,24 @@ pcb-router follows [semantic versioning](https://semver.org) from 1.0. Until the
 `route.json` keys and defaults may change between releases; `pcb-router check` names keys it no longer
 knows, and a config written for a newer format (`"version"`) is refused with a message.
 
+## Unreleased
+
+- `layout_rules` in `route.json`: rules for RF and mixed-signal boards, per net class and region, from
+  an outside review of an 8-layer SDR card that the router routed. The router follows them, and
+  `pcb-router layout-check` (MCP `layout_check`, report.md "Layout rules") checks any board against them:
+  - keep-out `regions` that only some netclasses (and named supplies) may enter, from a polygon or a
+    KiCad rule area;
+  - `reference`: single-ended fast nets stay over plane fill on an adjacent layer (`require` / `prefer`);
+    the check lists every stretch with no reference and every plane edge crossed, with a stitching cap
+    to suggest;
+  - `fence`: RF track with no ground via close by. The router keeps room along RF copper, and
+    `pcb-router fence` adds the vias to a copy of the board;
+  - `groups`: part groups (TX / RX) closer than `min_gap` with nothing between them;
+  - `pads`: RF parts' ground pads connect solid. The working copy sets them solid.
+- `decap`: `limits` per supply and value, and a cap at a choke or ferrite that is far from its IC pin is now
+  a warning (`at_choke: "note"` for the old behaviour).
+- `zones[].pad_connection`.
+
 ## 0.1.0a1
 
 First public alpha.
