@@ -1,0 +1,553 @@
+# layoutrules.py : layout rules for mixed-signal and RF boards, per net class and region (route.json "layout_rules").
+#
+# Five rules, each a check of a board (pcb-router layout-check, MCP layout_check, report.md "Layout rules") and,
+# where a router can act on it, a constraint on the routing:
+#   regions     keep-out regions only some net classes may enter (an RF end, an analog corner). Routing: the other
+#               nets don't enter. Check: copper, vias, zone fills and parts of other nets inside.
+#   reference   single-ended fast nets (an LVCMOS data port) want solid ground next to them. Routing ("require"):
+#               those nets keep to the area of each layer that has ground on an adjacent layer; ("prefer") that
+#               area is cheaper. Check: every stretch of their tracks with no ground fill on either adjacent layer:
+#               where it is, what is there instead (a split power plane, a gap), a stitching cap to suggest.
+#   fence       RF lines want a row of ground vias along each side. Check: the length of RF track with no ground via
+#               close by. pcb-router fence writes a copy of the board with the fence vias added (fence.py).
+#   groups      sets of parts that must stay apart (TX and RX baluns): copper of two sets closer than min_gap, with no
+#               ground via between them.
+#   pads        ground pads of RF parts connect solid to the ground zones, not through thermal reliefs.
+# A board reaches the checks as the facts edit_kicad.py layout_facts writes (zones filled); the routing side
+# (masks) works from the extract (zone outlines). Everything here is plain python (no pcbnew): the tests use it.
+import fnmatch
+import math
+import re
+
+import numpy as np
+
+GROUND = r'(^|/)(GND|AGND|DGND|PGND|SGND|GNDA|GNDD|GNDPWR|VSS|VSSA|EARTH)[^/]*$'
+RF_CLASSES = r'(?i)(.*_)?RF(_.*)?'           # RF, RF_50, RF_DIFF, LORA_RF ... (a full match on the class name)
+ZC = {-1: 'inherited', 0: 'none', 1: 'thermal', 2: 'solid', 3: 'thermal (THT only)'}
+
+DEFAULTS = {
+    'rf_classes': RF_CLASSES,
+    'ground': GROUND,
+    'regions': [],
+    'reference': [],
+    'fence': {'pitch': 1.0, 'reach': 1.0, 'min_len': 1.0, 'skip_parts': True},
+    'groups': {'sets': {}, 'min_gap': 5.0, 'via_reach': 0.6},
+    'pads': {'want': 'solid'},
+}
+REGION = {'layers': None, 'allow_classes': None, 'allow_nets': None, 'mode': 'keepout', 'min_area': 0.25, 'cost': 20.0}
+REFERENCE = {'classes': [], 'nets': [], 'plane_nets': None, 'mode': 'require', 'skip_parts': [], 'skip_margin': 1.0,
+             'own_margin': 0.6, 'step': 0.1, 'min_run': 0.5, 'cost': 20.0}
+
+
+def settings(cfg=None):
+    """the layout_rules of a config with the defaults filled in; None when they are off"""
+    c = (cfg or {}).get('layout_rules', {})
+    if c is False or (isinstance(c, dict) and c.get('enabled') is False):
+        return None
+    c = c if isinstance(c, dict) else {}
+    S = {k: (dict(v) if isinstance(v, dict) else list(v) if isinstance(v, list) else v) for k, v in DEFAULTS.items()}
+    for k, v in c.items():
+        if k in ('fence', 'groups', 'pads'):
+            S[k] = False if v is False else dict(DEFAULTS[k], **(v if isinstance(v, dict) else {}))
+        elif k != 'enabled':
+            S[k] = v
+    S['regions'] = [dict(REGION, **r) for r in S.get('regions') or []]
+    S['reference'] = [dict(REFERENCE, **r) for r in S.get('reference') or []]
+    return S
+
+
+def enabled(cfg):
+    return settings(cfg) is not None
+
+
+def _short(n):
+    return n.split('/')[-1] or n
+
+
+def _list(v):
+    return [v] if isinstance(v, str) else list(v or [])
+
+
+class Sel:
+    """which nets a rule means: netclass names (a regex full match, or a KiCad-style wildcard) and net regexes"""
+
+    def __init__(self, classes=(), nets=(), S=None):
+        self.cls = [re.compile(fnmatch.translate(c) if any(ch in c for ch in '*?') and not c.startswith('(') else c)
+                    for c in _list(classes)]
+        self.nets = [re.compile(x) for x in _list(nets)]
+        self.empty = not self.cls and not self.nets
+
+    def __call__(self, net, cls):
+        return bool(net) and (any(r.fullmatch(cls or '') for r in self.cls) or any(r.search(net) for r in self.nets))
+
+
+def rf_sel(S):
+    return Sel([S['rf_classes']], [])
+
+
+def region_allowed(S, r):
+    """the nets a region lets in: its allow_classes (default the RF classes), allow_nets (default ground)"""
+    ac = r['allow_classes'] if r['allow_classes'] is not None else [S['rf_classes']]
+    an = r['allow_nets'] if r['allow_nets'] is not None else [S['ground']]
+    return Sel(ac, an)
+
+
+# --- geometry -----------------------------------------------------------------------------------------------------
+
+def _shp():
+    import shapely
+    from shapely.geometry import Polygon, LineString, Point, box as sbox
+    from shapely.ops import unary_union
+    return shapely, Polygon, LineString, Point, sbox, unary_union
+
+
+def rings_poly(rings):
+    """[[outline, hole ...], ...] or [outline, ...] (plain outlines, as the extract has them) -> a shapely geometry"""
+    shapely, Polygon, _, _, _, unary_union = _shp()
+    ps = []
+    for r in rings or []:
+        if r and isinstance(r[0][0], (int, float)):
+            ps.append(Polygon(r).buffer(0))
+        elif r:
+            ps.append(Polygon(r[0], [h for h in r[1:] if len(h) >= 3]).buffer(0))
+    return unary_union(ps) if ps else Polygon()
+
+
+def region_geom(r, rule_areas):
+    """a region's shape: poly, box, or the KiCad rule area of that name (rule_areas: [{name, pts}])"""
+    _, Polygon, _, _, sbox, unary_union = _shp()
+    if r.get('poly'):
+        return Polygon(r['poly']).buffer(0)
+    if r.get('box'):
+        return sbox(*r['box'])
+    if r.get('rule_area'):
+        hits = [a for a in rule_areas if a.get('name') == r['rule_area']]
+        if not hits:
+            raise ValueError('layout_rules region %s: no rule area named %r on the board' % (r.get('name', '?'), r['rule_area']))
+        return unary_union([rings_poly(a['pts']) for a in hits])
+    raise ValueError('layout_rules region %s: give poly, box or rule_area' % r.get('name', '?'))
+
+
+def neighbours(layers, L):
+    i = layers.index(L)
+    return [layers[j] for j in (i - 1, i + 1) if 0 <= j < len(layers)]
+
+
+def plane_nets(S, rule):
+    return rule['plane_nets'] if rule.get('plane_nets') is not None else [S['ground']]
+
+
+# --- the checks ---------------------------------------------------------------------------------------------------
+
+def check(facts, cfg=None):
+    """facts: edit_kicad.py layout_facts. -> {'flags': [...], 'regions': [...], 'reference': [...], 'fence': [...],
+    'groups': [...], 'pads': [...], 'settings': ...}; every flag {'rule', 'severity', 'text', 'at': [x, y]}"""
+    S = settings(cfg)
+    out = {'flags': [], 'regions': [], 'reference': [], 'fence': [], 'groups': [], 'pads': []}
+    if S is None:
+        return out
+    out['settings'] = {k: S[k] for k in ('rf_classes', 'ground')}
+    nc = facts.get('netclass', {})
+    cls = lambda n: nc.get(n, 'Default')
+    for r in S['regions']:
+        check_region(facts, S, r, cls, out)
+    for rule in S['reference']:
+        check_reference(facts, S, rule, cls, out)
+    if S['fence']:
+        check_fence(facts, S, cls, out)
+    if S['groups'] and S['groups'].get('sets'):
+        check_groups(facts, S, cls, out)
+    if S['pads']:
+        check_pads(facts, S, cls, out)
+    return out
+
+
+def _flag(out, rule, sev, text, at=None, **kw):
+    f = {'rule': rule, 'severity': sev, 'text': text}
+    if at is not None:
+        f['at'] = [round(at[0], 2), round(at[1], 2)]
+    f.update(kw)
+    out['flags'].append(f)
+
+
+def check_region(facts, S, r, cls, out):
+    shapely, Polygon, LineString, Point, sbox, unary_union = _shp()
+    name = r.get('name', 'region')
+    G = region_geom(r, facts.get('rule_areas', []))
+    ok = region_allowed(S, r)
+    gnd = re.compile(S['ground'])
+    layers = r['layers'] or facts['layers']
+    tr, vi, zo, parts = {}, {}, {}, {}
+    for t in facts['tracks']:
+        if t['layer'] not in layers or not t['net'] or ok(t['net'], cls(t['net'])):
+            continue
+        ln = LineString([t['a'], t['b']]) if t['a'] != t['b'] else Point(t['a'])
+        if not ln.intersects(G):
+            continue
+        part = ln.intersection(G)
+        k = (t['net'], t['layer'])
+        e = tr.setdefault(k, [0.0, None])
+        e[0] += part.length
+        if e[1] is None:
+            c = part.representative_point(); e[1] = (c.x, c.y)
+    for v in facts['vias']:
+        if v['net'] and not ok(v['net'], cls(v['net'])) and G.contains(Point(v['x'], v['y'])):
+            vi.setdefault(v['net'], []).append((v['x'], v['y']))
+    for z in facts['zones']:
+        if z['layer'] not in layers or not z['net'] or ok(z['net'], cls(z['net'])):
+            continue
+        a = rings_poly(z['fill']).intersection(G)
+        if a.area >= r['min_area']:
+            c = a.representative_point()
+            k = (z['net'], z['layer'])
+            if k not in zo or zo[k][0] < a.area:
+                zo[k] = (a.area, (c.x, c.y))
+    for f in facts['footprints']:
+        pads = [p for p in facts['pads'] if p['ref'] == f['ref'] and p['net']]
+        bad = sorted({_short(p['net']) for p in pads if not ok(p['net'], cls(p['net'])) and not gnd.search(p['net'])
+                      and not p['net'].startswith('unconnected-')})
+        if bad and G.contains(Point(f['x'], f['y'])):
+            parts[f['ref']] = (bad, (f['x'], f['y']))
+    rec = {'name': name, 'tracks': [], 'vias': [], 'zones': [], 'parts': []}
+    for (n, L), (ln, at) in sorted(tr.items(), key=lambda kv: -kv[1][0]):
+        rec['tracks'].append({'net': n, 'class': cls(n), 'layer': L, 'mm': round(ln, 2), 'at': [round(at[0], 2), round(at[1], 2)]})
+        _flag(out, 'region', 'error', '%s (class %s) runs %.1f mm on %s inside %s' % (_short(n), cls(n), ln, L, name), at,
+              net=n, layer=L, region=name)
+    for n, vs in sorted(vi.items()):
+        rec['vias'].append({'net': n, 'class': cls(n), 'count': len(vs)})
+        _flag(out, 'region', 'error', '%d via(s) of %s (class %s) inside %s' % (len(vs), _short(n), cls(n), name), vs[0],
+              net=n, region=name)
+    for (n, L), (a, at) in sorted(zo.items(), key=lambda kv: -kv[1][0]):
+        rec['zones'].append({'net': n, 'class': cls(n), 'layer': L, 'mm2': round(a, 2)})
+        _flag(out, 'region', 'error', '%s fill (class %s) covers %.1f mm2 of %s on %s' % (_short(n), cls(n), a, name, L), at,
+              net=n, layer=L, region=name)
+    for ref, (bad, at) in sorted(parts.items()):
+        rec['parts'].append({'ref': ref, 'nets': bad})
+        _flag(out, 'region', 'warning', 'part %s sits inside %s with nets the region does not allow (%s): its copper has '
+              'to enter. Move it out, or allow its nets' % (ref, name, ', '.join(bad[:4])), at, region=name)
+    out['regions'].append(rec)
+
+
+class _Fills:
+    """the filled copper of each layer per net, for point lookups"""
+
+    def __init__(self, facts):
+        self.by = {}
+        for z in facts['zones']:
+            self.by.setdefault(z['layer'], {}).setdefault(z['net'], []).append(rings_poly(z['fill']))
+        shapely, _, _, _, _, unary_union = _shp()
+        for L, d in self.by.items():
+            for n in d:
+                d[n] = unary_union(d[n]); shapely.prepare(d[n])
+
+    def nets_at(self, L, x, y):
+        """for arrays x, y: the list of nets filled at each point on layer L"""
+        import shapely
+        res = [[] for _ in range(len(x))]
+        for n, g in self.by.get(L, {}).items():
+            hit = shapely.contains_xy(g, x, y)
+            for k in np.nonzero(hit)[0]:
+                res[k].append(n)
+        return res
+
+
+def _skip_boxes(facts, refs, margin):
+    rx = [re.compile(r) for r in _list(refs)]
+    return [[f['bbox'][0] - margin, f['bbox'][1] - margin, f['bbox'][2] + margin, f['bbox'][3] + margin]
+            for f in facts['footprints'] if any(r.fullmatch(f['ref']) for r in rx)]
+
+
+def check_reference(facts, S, rule, cls, out):
+    """single-ended fast nets over their reference plane: stretches with no plane fill on the adjacent layers
+    (need 'either': none on both sides; 'both': not on both), and every place a track crosses the edge of a fill on
+    an adjacent layer (a split between two rails, or the edge of a pour): an error where the other adjacent layer has
+    no ground there to carry the return current, a warning where it has"""
+    sel = Sel(rule['classes'], rule['nets'])
+    if sel.empty:
+        raise ValueError('layout_rules reference: give classes or nets')
+    planes = [re.compile(p) for p in plane_nets(S, rule)]
+    isplane = lambda n: any(p.search(n) for p in planes)
+    both = rule.get('need', 'either') == 'both'
+    fills = _Fills(facts)
+    layers = facts['layers']
+    skip = _skip_boxes(facts, rule['skip_parts'], rule['skip_margin'])
+    step = rule['step']
+    sev = 'error' if rule['mode'] == 'require' else 'warning'
+    tracks = [t for t in facts['tracks'] if sel(t['net'], cls(t['net']))]
+    # the net's own vias and pads: a track that enters one crosses its antipad on the planes next to it, which is no
+    # break in the return path
+    own = {}
+    for v in facts['vias']:
+        own.setdefault(v['net'], []).append((v['x'], v['y']))
+    for p in facts['pads']:
+        own.setdefault(p['net'], []).append((p['x'], p['y']))
+    own = {n: np.array(v, float) for n, v in own.items()}
+    per_layer, per_net, runs, cross = {}, {}, [], []
+    for t in tracks:
+        (ax, ay), (bx, by) = t['a'], t['b']
+        ln = math.hypot(bx - ax, by - ay)
+        k = max(1, int(math.ceil(ln / step)))
+        u = (np.arange(k) + 0.5) / k
+        x = ax + (bx - ax) * u; y = ay + (by - ay) * u
+        keep = np.ones(k, bool)
+        for b in skip:
+            keep &= ~((x >= b[0]) & (x <= b[2]) & (y >= b[1]) & (y <= b[3]))
+        o = own.get(t['net'])
+        if o is not None and len(o) and rule['own_margin'] > 0:
+            near = ((x[:, None] - o[None, :, 0]) ** 2 + (y[:, None] - o[None, :, 1]) ** 2).min(axis=1)
+            keep &= near > rule['own_margin'] ** 2
+        if not keep.any():
+            continue
+        idx = np.nonzero(keep)[0]
+        x, y = x[keep], y[keep]
+        nb = neighbours(layers, t['layer'])
+        found = {L: fills.nets_at(L, x, y) for L in nb}
+        gnd_at = {L: np.array([any(isplane(n) for n in found[L][i]) for i in range(len(x))]) for L in nb}
+        if both:
+            ref = np.logical_and.reduce([gnd_at[L] for L in nb])
+        else:
+            ref = np.logical_or.reduce([gnd_at[L] for L in nb])
+        d = ln / k
+        nbad = float((~ref).sum())
+        pl = per_layer.setdefault(t['layer'], [0.0, 0.0]); pl[0] += d * len(x); pl[1] += d * nbad
+        pn = per_net.setdefault(t['net'], [0.0, 0.0]); pn[0] += d * len(x); pn[1] += d * nbad
+        i = 0
+        while i < len(x):
+            if ref[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(x) and not ref[j + 1] and idx[j + 1] == idx[j] + 1:
+                j += 1
+            m = (i + j) // 2
+            runs.append({'net': t['net'], 'layer': t['layer'], 'mm': d * (j - i + 1), 'at': (float(x[m]), float(y[m])),
+                         'from': (float(x[i]), float(y[i])), 'to': (float(x[j]), float(y[j])),
+                         'there': {L: sorted(_short(n) for n in found[L][m]) for L in nb}})
+            i = j + 1
+        # fill edges crossed on an adjacent layer
+        for L in nb:
+            dom = [(sorted(found[L][i]) or [None])[0] for i in range(len(x))]
+            for i in range(1, len(x)):
+                if dom[i] != dom[i - 1] and idx[i] == idx[i - 1] + 1:
+                    others = [M for M in nb if M != L]
+                    held = any(gnd_at[M][i] and gnd_at[M][i - 1] for M in others)
+                    cross.append({'net': t['net'], 'layer': t['layer'], 'plane': L, 'nets': (dom[i - 1], dom[i]),
+                                  'at': (float((x[i] + x[i - 1]) / 2), float((y[i] + y[i - 1]) / 2)), 'held': held,
+                                  'other': others})
+    # stretches that continue over segment joints count as one
+    merged = []
+    for r in runs:
+        p = next((q for q in merged if q['net'] == r['net'] and q['layer'] == r['layer']
+                  and min(math.dist(q['to'], r['from']), math.dist(q['from'], r['to'])) <= 2 * step), None)
+        if p:
+            p['mm'] += r['mm']; p['to'] = r['to'] if math.dist(p['to'], r['from']) <= 2 * step else p['to']
+            continue
+        merged.append(dict(r))
+    for r in merged:
+        if r['mm'] < rule['min_run']:
+            continue
+        others = sorted({n for L, ns in r['there'].items() for n in ns if not isplane(n)})
+        if others:
+            what = 'over %s (%s), not ground' % (', '.join(others), ', '.join(L for L, ns in r['there'].items()
+                                                                             if any(not isplane(n) for n in ns)))
+            fix = 'route it over ground, or put a stitching cap GND-%s (100 nF) next to it' % others[0]
+        else:
+            what = 'with no ground on %s' % ' / '.join(r['there'])
+            fix = 'route it over ground, or fill the gap in the plane'
+        text = '%s on %s: %.1f mm %s, near (%.2f, %.2f); %s' % (_short(r['net']), r['layer'], r['mm'], what, r['at'][0], r['at'][1], fix)
+        out['reference'].append({'kind': 'unreferenced', 'net': r['net'], 'layer': r['layer'], 'mm': round(r['mm'], 2),
+                                 'at': [round(r['at'][0], 2), round(r['at'][1], 2)], 'over': others, 'text': text})
+        _flag(out, 'reference', sev, text, r['at'], net=r['net'], layer=r['layer'])
+    seen = []
+    for c in cross:
+        if any(s['net'] == c['net'] and s['plane'] == c['plane'] and math.dist(s['at'], c['at']) < 0.5 for s in seen):
+            continue          # one crossing seen by two segments (a corner)
+        seen.append(c)
+        a, b = (_short(n) if n else 'no copper' for n in c['nets'])
+        rails = [_short(n) for n in c['nets'] if n and not isplane(n)]
+        if c['held']:
+            tail = 'the ground on %s carries the return current across' % '/'.join(c['other'])
+        elif rails:
+            tail = 'no ground on the other side: route around the split, or put a stitching cap GND-%s (100 nF) at the crossing' % rails[0]
+        else:
+            tail = 'no ground on the other side: route around the edge of the plane'
+        text = '%s on %s crosses a plane edge on %s (%s | %s) at (%.2f, %.2f): %s' % (
+            _short(c['net']), c['layer'], c['plane'], a, b, c['at'][0], c['at'][1], tail)
+        out['reference'].append({'kind': 'crossing', 'net': c['net'], 'layer': c['layer'], 'plane': c['plane'], 'between': [a, b],
+                                 'at': [round(c['at'][0], 2), round(c['at'][1], 2)], 'held': c['held'], 'text': text})
+        if not c['held']:           # held crossings are listed, not flagged
+            _flag(out, 'reference', sev, text, c['at'], net=c['net'], layer=c['layer'])
+    out.setdefault('reference_layers', {})
+    for L, (tot, bad) in per_layer.items():
+        out['reference_layers'][L] = {'mm': round(tot, 1), 'unreferenced_mm': round(bad, 1), 'pct': round(100 * bad / tot, 1) if tot else 0.0}
+    out['reference_nets'] = {n: {'mm': round(t, 1), 'unreferenced_mm': round(b, 1)} for n, (t, b) in per_net.items()}
+    out['reference_ground_layers'] = ground_layers(facts, S, rule)
+
+
+def ground_layers(facts, S, rule=None, share=0.8):
+    """signal layers with a ground plane on an adjacent layer: a neighbour whose ground fill covers at least share of the
+    board. The layers a reference rule should route on"""
+    planes = [re.compile(p) for p in (plane_nets(S, rule) if rule else [S['ground']])]
+    board = rings_poly(facts.get('outline')).area or 1.0
+    cover = {}
+    for z in facts['zones']:
+        if any(p.search(z['net']) for p in planes):
+            cover[z['layer']] = cover.get(z['layer'], 0.0) + rings_poly(z['fill']).area
+    solid = {L for L, a in cover.items() if a >= share * board}
+    return {L: sorted(set(neighbours(facts['layers'], L)) & solid) for L in facts['layers'] if L not in solid}
+
+
+def _part_boxes(facts):
+    return {f['ref']: f['bbox'] for f in facts['footprints']}
+
+
+def check_fence(facts, S, cls, out):
+    """RF track length with no ground via within reach (from the track's edge), outside the RF parts' own outlines"""
+    import shapely
+    F = S['fence']
+    sel = Sel(F.get('classes') or [S['rf_classes']], F.get('nets') or [])
+    gnd = re.compile(F.get('net') or S['ground'])
+    gv = [(v['x'], v['y']) for v in facts['vias'] if gnd.search(v['net'] or '')]
+    gv += [(p['x'], p['y']) for p in facts['pads'] if p['through'] and gnd.search(p['net'] or '')]
+    G = np.array(gv, float).reshape(-1, 2)
+    boxes = []
+    if F.get('skip_parts', True):
+        rf_refs = {p['ref'] for p in facts['pads'] if p['net'] and sel(p['net'], cls(p['net']))}
+        boxes = [b for r, b in _part_boxes(facts).items() if r in rf_refs]
+    per = {}
+    step = F['pitch'] / 2
+    for t in facts['tracks']:
+        if not sel(t['net'], cls(t['net'])):
+            continue
+        (ax, ay), (bx, by) = t['a'], t['b']
+        ln = math.hypot(bx - ax, by - ay)
+        k = max(1, int(math.ceil(ln / step)))
+        u = (np.arange(k) + 0.5) / k
+        x = ax + (bx - ax) * u; y = ay + (by - ay) * u
+        keep = np.ones(k, bool)
+        for b in boxes:
+            keep &= ~((x >= b[0]) & (x <= b[2]) & (y >= b[1]) & (y <= b[3]))
+        x, y = x[keep], y[keep]
+        if not len(x):
+            continue
+        reach = F['reach'] + t['w'] / 2
+        if len(G):
+            d = np.sqrt(((x[:, None] - G[None, :, 0]) ** 2 + (y[:, None] - G[None, :, 1]) ** 2).min(axis=1))
+            bare = d > reach
+        else:
+            bare = np.ones(len(x), bool)
+        e = per.setdefault(t['net'], {'mm': 0.0, 'bare_mm': 0.0, 'layers': set(), 'at': None})
+        e['mm'] += ln / k * len(x); e['bare_mm'] += ln / k * float(bare.sum()); e['layers'].add(t['layer'])
+        if bare.any() and e['at'] is None:
+            i = int(np.nonzero(bare)[0][0]); e['at'] = (float(x[i]), float(y[i]))
+    for n, e in sorted(per.items()):
+        rec = {'net': n, 'class': cls(n), 'mm': round(e['mm'], 2), 'bare_mm': round(e['bare_mm'], 2), 'layers': sorted(e['layers'])}
+        out['fence'].append(rec)
+        if e['bare_mm'] >= F['min_len']:
+            _flag(out, 'fence', 'error', '%s (class %s): %.1f of %.1f mm of track has no ground via within %.1f mm (fence pitch '
+                  '%.1f mm): pcb-router fence adds them' % (_short(n), cls(n), e['bare_mm'], e['mm'], F['reach'], F['pitch']),
+                  e['at'], net=n)
+
+
+def check_groups(facts, S, cls, out):
+    shapely, Polygon, LineString, Point, sbox, unary_union = _shp()
+    from shapely.ops import nearest_points
+    Gc = S['groups']
+    gnd = re.compile(S['ground'])
+    geo = {}
+    for name, g in Gc['sets'].items():
+        rx = [re.compile(r) for r in _list(g.get('refs'))]
+        nx = Sel(g.get('classes') or [], g.get('nets') or [])
+        items = []
+        for p in facts['pads']:
+            if any(r.fullmatch(p['ref']) for r in rx) and not gnd.search(p['net'] or ''):
+                items.append(sbox(*p['bbox']))
+        for t in facts['tracks']:
+            if not nx.empty and nx(t['net'], cls(t['net'])):
+                items.append(LineString([t['a'], t['b']]).buffer(t['w'] / 2) if t['a'] != t['b'] else Point(t['a']).buffer(t['w'] / 2))
+        geo[name] = unary_union(items)
+    vias = [Point(v['x'], v['y']) for v in facts['vias'] if gnd.search(v['net'] or '')]
+    names = sorted(geo)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if geo[a].is_empty or geo[b].is_empty:
+                continue
+            gap = geo[a].distance(geo[b])
+            pa, pb = nearest_points(geo[a], geo[b])
+            mid = ((pa.x + pb.x) / 2, (pa.y + pb.y) / 2)
+            # ground vias in the strip between the two sets, near the closest approach
+            strip = LineString([pa, pb]).buffer(max(Gc['via_reach'], gap / 2))
+            nv = sum(1 for v in vias if strip.contains(v)) if gap > 0 else 0
+            rec = {'a': a, 'b': b, 'gap_mm': round(gap, 2), 'at': [round(mid[0], 2), round(mid[1], 2)], 'ground_vias_between': nv,
+                   'min_gap': Gc['min_gap']}
+            out['groups'].append(rec)
+            if gap < Gc['min_gap']:
+                _flag(out, 'groups', 'error' if nv == 0 else 'warning',
+                      '%s and %s are %.1f mm apart at (%.1f, %.1f) (minimum %.1f mm); %s' % (
+                          a, b, gap, mid[0], mid[1], Gc['min_gap'],
+                          'nothing between them: move them apart or put a ground via fence (or a shield wall) in the gap' if nv == 0
+                          else '%d ground via(s) between them: check that they form a fence across the whole gap' % nv), mid)
+
+
+def effective_connection(pad, fp_conn, zone_conn):
+    """KiCad's rule: the pad's own setting, else its footprint's, else the zone's"""
+    for v in (pad, fp_conn):
+        if v is not None and v >= 0:
+            return v
+    return zone_conn
+
+
+def check_pads(facts, S, cls, out):
+    want = {'solid': 2, 'thermal': 1}.get(S['pads'].get('want', 'solid'), 2)
+    sel = Sel(S['pads'].get('classes') or [S['rf_classes']], S['pads'].get('nets') or [])
+    gnd = re.compile(S['ground'])
+    rf_refs = {p['ref'] for p in facts['pads'] if p['net'] and sel(p['net'], cls(p['net']))}
+    fpc = {f['ref']: f.get('zone_connection', -1) for f in facts['footprints']}
+    zones = {}
+    for z in facts['zones']:
+        zones.setdefault((z['net'], z['layer']), []).append(z)
+    bad = {}
+    n = 0
+    for p in facts['pads']:
+        if p['ref'] not in rf_refs or not gnd.search(p['net'] or ''):
+            continue
+        zs = [z for L in p['layers'] for z in zones.get((p['net'], L), [])]
+        if not zs:
+            continue
+        n += 1
+        zc = max(z['pad_connection'] for z in zs)
+        e = effective_connection(p.get('zone_connection', -1), fpc.get(p['ref'], -1), zc)
+        if e != want:
+            bad.setdefault(p['ref'], []).append((p['n'], ZC.get(e, str(e))))
+    out['pads'] = {'checked': n, 'parts': sorted(rf_refs), 'bad': {r: v for r, v in sorted(bad.items())}}
+    for r, v in sorted(bad.items()):
+        _flag(out, 'pads', 'error', 'RF part %s: ground pad(s) %s connect %s, not %s: set the footprint\'s zone connection to solid' % (
+            r, ', '.join(p for p, _ in v), v[0][1], ZC[want]), ref=r)
+
+
+def report_lines(res, max_lines=40):
+    """the Layout rules section of report.md / the CLI"""
+    fl = sorted(res['flags'], key=lambda f: (f['severity'] != 'error', f['rule']))
+    L = []
+    cnt = {}
+    for f in fl:
+        cnt[f['rule']] = cnt.get(f['rule'], 0) + 1
+    L.append('Layout rules: %s.' % (', '.join('%s %d' % kv for kv in sorted(cnt.items())) if cnt else 'nothing flagged'))
+    if res.get('reference_layers'):
+        L.append('Reference plane, per layer (track of the reference nets with no ground fill next to it): ' + ', '.join(
+            '%s %.1f/%.1f mm (%.0f %%)' % (k, v['unreferenced_mm'], v['mm'], v['pct']) for k, v in sorted(res['reference_layers'].items())))
+    cr = [x for x in res.get('reference', []) if x.get('kind') == 'crossing']
+    if cr:
+        L.append('Plane edges crossed by the reference nets on an adjacent layer: %d, %d of them with ground on the other '
+                 'side (listed in --json, not flagged).' % (len(cr), sum(1 for x in cr if x['held'])))
+    if res.get('reference_ground_layers') is not None:
+        good = [k for k, v in res['reference_ground_layers'].items() if v]
+        L.append('Signal layers next to a solid ground plane: %s' % (', '.join('%s (%s)' % (k, '/'.join(res['reference_ground_layers'][k])) for k in good) or 'none'))
+    if isinstance(res.get('pads'), dict) and res['pads'].get('checked'):
+        L.append('RF ground pads checked: %d on %d parts, %d part(s) not solid.' % (res['pads']['checked'], len(res['pads']['parts']), len(res['pads']['bad'])))
+    L.append('')
+    for f in fl[:max_lines]:
+        L.append('- %s[%s] %s' % ('' if f['severity'] == 'error' else '(warning) ', f['rule'], f['text']))
+    if len(fl) > max_lines:
+        L.append('- ... %d more (pcb-router layout-check --json)' % (len(fl) - max_lines))
+    return L

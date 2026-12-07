@@ -359,6 +359,82 @@ def main():
         out.update(footprints=fps, copper=cu)
         finish()
 
+    # ------------------------------------------------------------------------------------------------ layout_facts
+    # what layoutrules.py checks: tracks and vias with their netclass, pads with their zone connection, footprints,
+    # zones with their fills, rule areas, the stack order. Zones are filled first (as the DRC fills them) unless
+    # a['fill'] is false.
+    if cmd == 'layout_facts':
+        cu = [b.GetLayerName(L) for L in b.GetEnabledLayers().CuStack()]
+        if a.get('fill', True):
+            pcbnew.ZONE_FILLER(b).Fill(b.Zones())
+
+        def rings(ps):
+            """[[outline, hole, hole ...], ...] of a SHAPE_POLY_SET, mm"""
+            out_ = []
+            for i in range(ps.OutlineCount()):
+                ol = ps.Outline(i)
+                r = [[[round(T(ol.CPoint(j).x), 4), round(T(ol.CPoint(j).y), 4)] for j in range(ol.PointCount())]]
+                for h in range(ps.HoleCount(i)):
+                    hl = ps.Hole(i, h)
+                    r.append([[round(T(hl.CPoint(j).x), 4), round(T(hl.CPoint(j).y), 4)] for j in range(hl.PointCount())])
+                out_.append(r)
+            return out_
+        classes = {}
+
+        def cls(n):
+            if n not in classes:
+                try:
+                    classes[n] = ds.m_NetSettings.GetEffectiveNetClass(n).GetName()
+                except Exception:
+                    classes[n] = 'Default'
+            return classes[n]
+        tr, vi = [], []
+        for t in b.GetTracks():
+            n = t.GetNetname(); cls(n)
+            for c in copper(t):
+                if c[0] == 'via':
+                    vi.append({'net': n, 'x': round(c[1], 4), 'y': round(c[2], 4), 'r': round(c[3], 4)})
+                else:
+                    tr.append({'net': n, 'layer': c[5], 'a': [round(v, 4) for v in c[1]], 'b': [round(v, 4) for v in c[2]],
+                               'w': round(2 * c[3], 4)})
+        fps, pads = [], []
+        for f in b.GetFootprints():
+            bb = f.GetBoundingBox(False)
+            fps.append({'ref': f.GetReference(), 'value': f.GetValue(), 'side': 'B' if f.IsFlipped() else 'F',
+                        'x': T(f.GetPosition().x), 'y': T(f.GetPosition().y), 'sheet': f.GetSheetfile(),
+                        'bbox': [T(bb.GetLeft()), T(bb.GetTop()), T(bb.GetRight()), T(bb.GetBottom())],
+                        'zone_connection': int(f.GetLocalZoneConnection())})
+            for p in f.Pads():
+                pr = pad_rec(f, p); cls(pr['net'])
+                pads.append({'ref': pr['ref'], 'n': pr['pad'], 'net': pr['net'], 'x': round(pr['x'], 4), 'y': round(pr['y'], 4),
+                             'bbox': [round(v, 4) for v in pr['bbox']], 'through': pr['through'],
+                             'layers': [L for L in cu if p.IsOnLayer(b.GetLayerID(L))],
+                             'zone_connection': int(p.GetLocalZoneConnection())})
+        zones, areas = [], []
+        for z in b.Zones():
+            layers = [b.GetLayerName(L) for L in z.GetLayerSet().Seq() if b.GetLayerName(L) in cu]
+            if z.GetIsRuleArea():
+                areas.append({'name': z.GetZoneName(), 'layers': layers, 'pts': rings(z.Outline()),
+                              'no': [k for k, g in (('vias', z.GetDoNotAllowVias), ('tracks', z.GetDoNotAllowTracks),
+                                                    ('pads', z.GetDoNotAllowPads), ('footprints', z.GetDoNotAllowFootprints),
+                                                    ('zone fills', z.GetDoNotAllowZoneFills)) if g()]})
+                continue
+            cls(z.GetNetname())
+            for L in layers:
+                zones.append({'net': z.GetNetname(), 'name': z.GetZoneName(), 'layer': L, 'priority': z.GetAssignedPriority(),
+                              'outline': rings(z.Outline()), 'fill': rings(z.GetFilledPolysList(b.GetLayerID(L))),
+                              'pad_connection': int(z.GetPadConnection())})
+        ol = pcbnew.SHAPE_POLY_SET()
+        try:
+            b.GetBoardPolygonOutlines(ol, True)
+        except TypeError:
+            b.GetBoardPolygonOutlines(ol)
+        out.update(layers=cu, tracks=tr, vias=vi, pads=pads, footprints=fps, zones=zones, rule_areas=areas,
+                   netclass=classes, outline=rings(ol),
+                   via=[T(ds.GetCurrentViaSize()), T(ds.GetCurrentViaDrill())], min_clearance=T(ds.m_MinClearance),
+                   hole_to_hole=T(ds.m_HoleToHoleMin), hole_clearance=T(ds.m_HoleClearance))
+        finish()
+
     # --- edits: the copper of a part's pads ---------------------------------------------------------------------
     tracks = list(b.GetTracks())
 
