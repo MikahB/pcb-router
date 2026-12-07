@@ -36,4 +36,14 @@ jobs:
           apt-get update -qq && apt-get install -y -qq python3-venv python3-pip >/dev/null
           python3 -m venv --system-site-packages /opt/venv
           /opt/venv/bin/pip install -q -e '.[test]'
-      - run: /opt/venv/bin/python -m pytest -q tests/test_example.py tests/test_newuser.py
+      - run: /opt/venv/bin/python -m pytest -q tests/test_example.py tests/test_newuser.py --basetemp=/tmp/e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-route-out
+          path: |
+            /tmp/e2e/**/route-out/report.json
+            /tmp/e2e/**/route-out/report.md
+            /tmp/e2e/**/route-out/run.log
+            /tmp/e2e/**/route-out/routed.kicad_pcb
+          if-no-files-found: ignore

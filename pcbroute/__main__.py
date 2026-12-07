@@ -758,7 +758,7 @@ def drc_summary(cfg, board, added=None):
     out = {'unconnected': len(d['unconnected']), 'unconnected_real': len(real), 'violations': d['violations'],
            'unconnected_nets': sorted({u['net'] for u in real}), 'raw_unconnected': d['unconnected']}
     if added is not None:
-        out.update(attribute(d['items'], added))
+        out.update(attribute(d['items'], added, {u['net'] for u in d['unconnected'] if u.get('net')}))
     return out
 
 
@@ -1079,9 +1079,11 @@ def report_md(rep):
     for r in rep['rounds']:
         L.append('- `%s`: %s%s' % (os.path.basename(r['board']), short(r['drc']), ' (worse, discarded)' if r.get('discarded') else ''))
         if r['drc'] and 'ours' in r['drc']:
-            L.append('  - ours: %s; pre-existing: %s' % (
+            L.append('  - ours: %s; pre-existing: %s%s' % (
                 ', '.join('%s %d' % kv for kv in sorted(r['drc']['ours'].items())) or '0',
-                ', '.join('%s %d' % kv for kv in sorted(r['drc']['pre'].items())) or '0'))
+                ', '.join('%s %d' % kv for kv in sorted(r['drc']['pre'].items())) or '0',
+                '; open ends of nets still unconnected (kept for the next pass): %d' % r['drc']['open_ends']
+                if r['drc'].get('open_ends') else ''))
             for stg, c in sorted(r['drc'].get('ours_by_stage', {}).items()):
                 L.append('    - %s: %s' % (stg, ', '.join('%s %d' % kv for kv in sorted(c.items()))))
         if r.get('dangling'):

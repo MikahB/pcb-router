@@ -438,3 +438,16 @@ def test_cleanup_keeps_the_dangling_ends_of_a_net_still_open():
                    {'type': 'track_dangling', 'items': [tr('b', '+3V3')]},
                    {'type': 'clearance', 'items': [tr('c', '+3V3')]}]}
     assert dangling_ids(r) == ['b']
+
+
+def test_an_open_nets_dangling_end_is_not_counted_as_our_violation():
+    # cleanup keeps the dangling end of a net still unconnected (a partial route for the next pass): it is an
+    # open end, not a violation of the router's copper; a dangling end on a connected net still is one
+    from pcbroute.drc import attribute
+    tr = lambda n, x: {'description': 'Track [%s] on In2.Cu, length 0.5 mm' % n, 'pos': {'x': x, 'y': 0}, 'uuid': n}
+    added = [{'k': 'track', 'net': n, 'layer': 'In2.Cu', 'a': [x - 1, 0], 'b': [x + 1, 0], 'stage': 'finish_1'}
+             for n, x in (('/x/OPEN', 1.0), ('/x/DONE', 5.0))]
+    v = [{'type': 'track_dangling', 'items': [tr('/x/OPEN', 1.0)]}, {'type': 'track_dangling', 'items': [tr('/x/DONE', 5.0)]}]
+    a = attribute(v, added, open_nets={'/x/OPEN'})
+    assert a['ours'] == {'track_dangling': 1} and a['open_ends'] == 1 and a['ours_list'][0]['net'] == '/x/DONE'
+    assert attribute(v, added)['ours'] == {'track_dangling': 2}

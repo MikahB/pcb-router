@@ -88,11 +88,19 @@ def ours(it, added, tol=2e-3):
     return None
 
 
-def attribute(violations, added):
+DANGLING = ('track_dangling', 'via_dangling')
+
+
+def attribute(violations, added, open_nets=()):
     """split KiCad violations into ours (one of the items is copper we added; with its stage) and pre-existing.
     violations: the 'items' of drc(); added: records from apply_kicad's report ({k, net, layer, a, b | x, y, stage}).
-    Returns {'ours': {type: n}, 'pre': {type: n}, 'ours_by_stage': {stage: {type: n}}, 'ours_list': [...]}"""
+    A dangling end of our copper on a net that is still unconnected (open_nets) is a partial route the router keeps
+    on purpose (cleanup leaves it for the next pass or the user): counted as open_ends, not as ours.
+    Returns {'ours': {type: n}, 'pre': {type: n}, 'open_ends': n, 'ours_by_stage': {stage: {type: n}},
+    'ours_list': [...]}"""
     import collections
+    open_nets = set(open_nets)
+    ends = 0
     by = collections.defaultdict(list)
     for r in added:
         by[r['net']].append(r)
@@ -104,14 +112,16 @@ def attribute(violations, added):
             hit = ours(it, by.get(d.get('net'), []))
             if hit:
                 break
-        if hit:
+        if hit and v['type'] in DANGLING and hit['net'] in open_nets:
+            ends += 1
+        elif hit:
             o[v['type']] += 1; st[hit.get('stage', '')][v['type']] += 1
             lst.append({'type': v['type'], 'stage': hit.get('stage', ''), 'net': hit['net'], 'kind': hit['k'],
                         'at': [round(it['pos']['x'], 3), round(it['pos']['y'], 3)],
                         'items': [i['description'] for i in v.get('items', [])]})
         else:
             p[v['type']] += 1
-    return {'ours': dict(o), 'pre': dict(p), 'ours_by_stage': {k: dict(c) for k, c in st.items()}, 'ours_list': lst}
+    return {'ours': dict(o), 'pre': dict(p), 'open_ends': ends, 'ours_by_stage': {k: dict(c) for k, c in st.items()}, 'ours_list': lst}
 
 
 def _inside(x, y, pts):
