@@ -1,0 +1,23 @@
+{
+ "about": "Tinkerforge Industrial Dual Analog In 2.0 bricklet: isolated ADC, AGND / DGND split zones; 2 layers, 58 nets",
+ "tier": "quick",
+ "source": {
+  "git": "https://github.com/Tinkerforge/industrial-dual-analog-in-v2-bricklet",
+  "commit": "22f989d1c55777afb91024257cdd683bcf194ab4",
+  "path": "hardware/industrial-dual-analog-in-v2.kicad_pcb",
+  "license": "CERN-OHL-1.1",
+  "license_url": "https://github.com/Tinkerforge/industrial-dual-analog-in-v2-bricklet/blob/22f989d1c55777afb91024257cdd683bcf194ab4/hardware/LICENSE.txt",
+  "sha256": "5947a645e04cb41894a341f00adfae9a66f4b70b54c0794bbc896c9e049c373b"
+ },
+ "route": {
+  "layers": {
+   "signal": [
+    "F.Cu",
+    "B.Cu"
+   ]
+  },
+  "finish": {
+   "rounds": 3
+  }
+ }
+}

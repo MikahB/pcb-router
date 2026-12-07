@@ -1,0 +1,23 @@
+{
+ "about": "VESC 4 BLDC controller: gate drivers, shunts, wide power traces (0.6-1.3 mm); 2 layers, 116 nets. KiCad 4 file format",
+ "tier": "full",
+ "source": {
+  "git": "https://github.com/vedderb/bldc-hardware",
+  "commit": "f1c65014d0caab5d99d888fc3025377861ac6ae2",
+  "path": "design/BLDC_4.kicad_pcb",
+  "license": "CC-BY-SA-4.0",
+  "license_url": "https://github.com/vedderb/bldc-hardware/blob/f1c65014d0caab5d99d888fc3025377861ac6ae2/README.md",
+  "sha256": "1caad1a118661cd69ec67cd2446ab8c365bbce098312b666382746d0ed7b1654"
+ },
+ "route": {
+  "layers": {
+   "signal": [
+    "F.Cu",
+    "B.Cu"
+   ]
+  },
+  "finish": {
+   "rounds": 3
+  }
+ }
+}

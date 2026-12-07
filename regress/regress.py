@@ -537,6 +537,7 @@ def main(argv=None):
     ap.add_argument('--no-reference', action='store_true', help='skip the original routing\'s metrics')
     ap.add_argument('board', nargs='?', help='strip: the board to strip (writes <board>.stripped.kicad_pcb)')
     a = ap.parse_args(argv)
+    sys.stdout.reconfigure(line_buffering=True)         # progress shows up in a log file as it happens
 
     BASELINE[0] = a.baseline
     for k in filter(None, a.ignore.split(',')):

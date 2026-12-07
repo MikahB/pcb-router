@@ -1,0 +1,24 @@
+{
+ "about": "RP2040 minimal board (Sleepdealr's RP2040 design guide): QSPI flash, USB FS pair, crystal; 2 layers, 59 nets",
+ "tier": "quick",
+ "source": {
+  "git": "https://github.com/Sleepdealr/RP2040-designguide",
+  "commit": "a9afaa2ea5ee9d859ef126d919c607737a75eb30",
+  "path": "PCB/RP2040-Guide.kicad_pcb",
+  "license": "MIT",
+  "license_url": "https://github.com/Sleepdealr/RP2040-designguide/blob/a9afaa2ea5ee9d859ef126d919c607737a75eb30/LICENSE",
+  "sha256": "dd33cfc77577ddddfd679fbb474d0f3d2ac06e801749660bf002b46cf029d829"
+ },
+ "route": {
+  "layers": {
+   "signal": [
+    "F.Cu",
+    "B.Cu"
+   ]
+  },
+  "finish": {
+   "rounds": 3,
+   "pairs": "auto"
+  }
+ }
+}
