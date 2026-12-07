@@ -16,8 +16,8 @@ jobs:
         include:
           - {os: ubuntu-latest, target: x86_64, manylinux: auto, test: true}
           - {os: ubuntu-24.04-arm, target: aarch64, manylinux: auto, test: true}
-          - {os: macos-14, target: aarch64, test: true}
-          - {os: macos-14, target: x86_64, test: false}       # cross-compiled on the arm runner: built, not run
+          - {os: macos-15, target: aarch64, test: true}
+          - {os: macos-15, target: x86_64, test: false}       # cross-compiled on the arm runner: built, not run
           - {os: windows-latest, target: x64, test: true}
     steps:
       - uses: actions/checkout@v4
