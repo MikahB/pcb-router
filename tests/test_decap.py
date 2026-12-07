@@ -89,13 +89,33 @@ def test_ldo_mirror_and_choke():
            cap('C4', '1u', 'VIN', 0.8, 0.5), cap('C5', '1u', 'VOUT', 0.8, 10.5),
            fp('FB1', 'BLM', [pad('1', 'VRF', 30, 0), pad('2', 'VIN', 31, 0)]),
            fp('U2', 'RF', [pad('1', 'VRF', 0, 30), pad('2', 'GND', 0, 31)]), cap('C3', '100p', 'VRF', 29, 0.5)]
-    res = D.check({'footprints': fps, 'copper': {}})
+    res = D.check({'footprints': fps, 'copper': {}}, {'decap': {'at_choke': 'note'}})
     k = kinds(res)
     assert ('mirror', 'C1/C2') in k and ('other pin', 'C1') in k and ('other pin', 'C2') in k
     assert not any(r == 'C3' for _, r in k)
     c3 = [c for c in res['caps'] if c['ref'] == 'C3'][0]
     assert c3['at_choke'] == 'FB1.1' and 'not flagged' in c3['note']
     assert 'At a choke or ferrite' in '\n'.join(D.report_lines(res))
+    # the default: a cap at a choke and far from its IC pin is a warning (an RF board's bias-feed cap, or a decap
+    # that ended up at the wrong end of the choke)
+    res = D.check({'footprints': fps, 'copper': {}})
+    w = [f for f in res['flags'] if f['ref'] == 'C3']
+    assert [f['kind'] for f in w] == ['cap at choke'] and w[0]['severity'] == 'warning' and 'FB1.1' in w[0]['text']
+    assert 'not flagged: C3' not in '\n'.join(D.report_lines(res))
+
+
+def test_limits_by_supply_and_value():
+    # an AD9363-like 1.3 V rail: small caps within 2 mm of the ball, 10 uF bulk as before
+    fps = [fp('U2', 'AD9363', [pad('A1', '+1V3_B', 0, 0), pad('A2', 'GND', 0, 1)]),
+           cap('C1', '1n', '+1V3_B', 2.5, 0), cap('C2', '100n', '+1V3_B', 0, 2.6), cap('C3', '10u', '+1V3_B', 5, 0),
+           cap('C4', '1n', '+3V3', 2.5, 20), fp('U3', 'X', [pad('1', '+3V3', 0, 20)])]
+    cfg = {'decap': {'limits': [{'nets': '1V3', 'max_uf': 0.1, 'mm': 2.0}]}}
+    k = kinds(D.check({'footprints': fps, 'copper': {}}, cfg))
+    assert ('cap far', 'C1') in k and ('cap far', 'C2') in k
+    assert not any(r in ('C3', 'C4') for _, r in k)         # bulk: 8 mm; +3V3: the 3 mm default
+    assert D.limit_rule(D.settings(cfg), {'net': '+1V3_B', 'f': 1e-9, 'ref': 'C1'})['mm'] == 2.0
+    assert D.limit_rule(D.settings(cfg), {'net': '+1V3_B', 'f': 10e-6, 'ref': 'C3'}) is None
+    assert D.limit_rule(D.settings(cfg), {'net': '+1V3_B', 'f': None, 'ref': 'C9'}) is None
 
 
 def test_area_arrays_get_no_pin_check():
