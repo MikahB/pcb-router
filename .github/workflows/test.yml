@@ -2,7 +2,16 @@ name: test
 # Manual only (Actions tab or `gh workflow run`); run the tests locally otherwise.
 on:
   workflow_dispatch:
-  workflow_call:      # publish.yml runs it on the release tag
+    inputs:
+      e2e:
+        description: "Also route the example board with KiCad 10 (about 25 min; locally: PCB_ROUTER_E2E=1 pytest)"
+        type: boolean
+        default: false
+  workflow_call:      # publish.yml runs it on the release tag, without the KiCad end-to-end job
+    inputs:
+      e2e:
+        type: boolean
+        default: false
 jobs:
   pytest:
     runs-on: ubuntu-latest
@@ -21,6 +30,7 @@ jobs:
   # The example board routed end to end with KiCad 10 (extract, route, apply, kicad-cli DRC). KiCad 8/9 and
   # Windows are not tested here.
   kicad-e2e:
+    if: inputs.e2e
     runs-on: ubuntu-latest
     container:
       image: kicad/kicad:10.0
