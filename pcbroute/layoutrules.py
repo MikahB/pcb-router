@@ -36,11 +36,14 @@ DEFAULTS = {
     'pads': {'want': 'solid'},
 }
 from .quality import DEFAULTS as _QD           # silk, courtyard, mating, widths, diff_pairs (quality.py)
+from .hygiene import DEFAULTS as _HD           # slivers, via_in_pad, via_pad, geometry, assembly (hygiene.py)
 DEFAULTS.update(_QD)
-MERGED = ('fence', 'groups', 'pads') + tuple(_QD)
+DEFAULTS.update(_HD)
+MERGED = ('fence', 'groups', 'pads') + tuple(_QD) + tuple(_HD)
 REGION = {'layers': None, 'allow_classes': None, 'allow_nets': None, 'mode': 'keepout', 'min_area': 0.25, 'cost': 20.0}
 REFERENCE = {'classes': [], 'nets': [], 'plane_nets': None, 'mode': 'require', 'skip_parts': [], 'skip_margin': 1.0,
-             'own_margin': 0.6, 'step': 0.1, 'min_run': 0.5, 'cost': 20.0}
+             'own_margin': 0.6, 'step': 0.1, 'min_run': 0.5, 'cost': 20.0, 'prefer_ground': False, 'avoid_split': False,
+             'split_share': 0.05}
 
 
 def settings(cfg=None):
@@ -163,8 +166,10 @@ def check(facts, cfg=None):
         check_groups(facts, S, cls, out)
     if S['pads']:
         check_pads(facts, S, cls, out)
-    from . import quality
+    from . import quality, hygiene
     quality.check(facts, S, cls, out)
+    S['fab'] = (cfg or {}).get('fab') or {}
+    hygiene.check(facts, S, cls, out)
     for f in out['flags']:
         f['impact'] = quality.impact(f)
     return out
@@ -290,6 +295,10 @@ def check_reference(facts, S, rule, cls, out):
     for p in facts['pads']:
         own.setdefault(p['net'], []).append((p['x'], p['y']))
     own = {n: np.array(v, float) for n, v in own.items()}
+    gnd = re.compile(S['ground'])
+    split = split_layers(fill_areas(facts), rings_poly(facts.get('outline')).area or 1.0, rule['split_share']) \
+        if rule.get('avoid_split') else {}
+    not_gnd, on_split = {}, {}
     per_layer, per_net, runs, cross = {}, {}, [], []
     for t in tracks:
         (ax, ay), (bx, by) = t['a'], t['b']
@@ -309,6 +318,9 @@ def check_reference(facts, S, rule, cls, out):
         idx = np.nonzero(keep)[0]
         x, y = x[keep], y[keep]
         nb = neighbours(layers, t['layer'])
+        sp = [L for L in nb if L in split]
+        if sp:
+            r = on_split.setdefault((t['net'], t['layer']), [0.0, sp, (float(x[0]), float(y[0]))]); r[0] += ln * len(x) / k
         found = {L: fills.nets_at(L, x, y) for L in nb}
         gnd_at = {L: np.array([any(isplane(n) for n in found[L][i]) for i in range(len(x))]) for L in nb}
         if both:
@@ -316,6 +328,14 @@ def check_reference(facts, S, rule, cls, out):
         else:
             ref = np.logical_or.reduce([gnd_at[L] for L in nb])
         d = ln / k
+        if rule.get('prefer_ground'):
+            g_at = np.logical_or.reduce([np.array([any(gnd.search(n) for n in found[L][i]) for i in range(len(x))]) for L in nb])
+            ng = ref & ~g_at
+            if ng.any():
+                i0 = int(np.nonzero(ng)[0][0])
+                r = not_gnd.setdefault((t['net'], t['layer']), [0.0, set(), (float(x[i0]), float(y[i0]))])
+                r[0] += d * float(ng.sum())
+                r[1].update(_short(n) for L in nb for i in np.nonzero(ng)[0] for n in found[L][i])
         nbad = float((~ref).sum())
         pl = per_layer.setdefault(t['layer'], [0.0, 0.0]); pl[0] += d * len(x); pl[1] += d * nbad
         pn = per_net.setdefault(t['net'], [0.0, 0.0]); pn[0] += d * len(x); pn[1] += d * nbad
@@ -385,11 +405,46 @@ def check_reference(facts, S, rule, cls, out):
                                  'at': [round(c['at'][0], 2), round(c['at'][1], 2)], 'held': c['held'], 'text': text})
         if not c['held']:           # held crossings are listed, not flagged
             _flag(out, 'reference', sev, text, c['at'], net=c['net'], layer=c['layer'])
+    gl = ground_layers(facts, S)
+    good = sorted(L for L, g in gl.items() if g and L not in split and L not in [M for K in split for M in neighbours(layers, K)])
+    for (n, L), (mm, over, at) in sorted(not_gnd.items()):
+        if mm < rule['min_run']:
+            continue
+        text = '%s on %s: %.1f mm referenced to %s only, not ground: route it next to solid ground (%s)' % (
+            _short(n), L, mm, ', '.join(sorted(over)), ', '.join(good) or 'no layer has solid ground next to it')
+        out['reference'].append({'kind': 'not_ground', 'net': n, 'layer': L, 'mm': round(mm, 2), 'over': sorted(over), 'text': text})
+        _flag(out, 'reference', 'warning', text, at, net=n, layer=L)
+    for (n, L), (mm, sp, at) in sorted(on_split.items()):
+        text = '%s on %s (%.1f mm): its neighbour %s is a split plane (%s); keep this class off %s: route on %s' % (
+            _short(n), L, mm, '/'.join(sp), '; '.join(' | '.join(_short(x) for x in split[M]) for M in sp), L,
+            ', '.join(good) or 'a layer next to solid ground')
+        out['reference'].append({'kind': 'split_neighbour', 'net': n, 'layer': L, 'mm': round(mm, 2), 'split': sp, 'text': text})
+        _flag(out, 'reference', sev, text, at, net=n, layer=L)
     out.setdefault('reference_layers', {})
     for L, (tot, bad) in per_layer.items():
         out['reference_layers'][L] = {'mm': round(tot, 1), 'unreferenced_mm': round(bad, 1), 'pct': round(100 * bad / tot, 1) if tot else 0.0}
     out['reference_nets'] = {n: {'mm': round(t, 1), 'unreferenced_mm': round(b, 1)} for n, (t, b) in per_net.items()}
     out['reference_ground_layers'] = ground_layers(facts, S, rule)
+
+
+def split_layers(areas, board_area, share=0.05):
+    """{layer: [nets]} of the layers that are split planes: two or more nets whose pours each cover at least share
+    of the board. areas: {layer: {net: area}}"""
+    out = {}
+    for L, d in areas.items():
+        big = sorted(n for n, a in d.items() if a >= share * board_area)
+        if len(big) >= 2:
+            out[L] = big
+    return out
+
+
+def fill_areas(facts):
+    """{layer: {net: filled area}} from the facts (the zones as filled)"""
+    out = {}
+    for z in facts['zones']:
+        d = out.setdefault(z['layer'], {})
+        d[z['net']] = d.get(z['net'], 0.0) + rings_poly(z['fill']).area
+    return out
 
 
 def ground_layers(facts, S, rule=None, share=0.8):
@@ -582,6 +637,19 @@ def report_lines(res, max_lines=40):
     if res.get('diff_pairs'):
         L.append('Diff pairs: %d checked; skew (mm) / uncoupled (mm): %s' % (len(res['diff_pairs']), ', '.join(
             '%s %.2f/%.1f' % (_short(x['p']).rstrip('_P+'), x['skew'], x['uncoupled']) for x in res['diff_pairs'][:12])))
+    sl = res.get('slivers')
+    if sl and sl.get('layers'):
+        bad = {k: v for k, v in sl['layers'].items() if v['small'] or v['single']}
+        L.append('Pour pieces: %s' % (', '.join('%s %d (%d small, %d on one via)' % (k, v['pieces'], v['small'], v['single'])
+                                                for k, v in sorted(bad.items())) or 'none too small'))
+    vp = res.get('via_in_pad')
+    if vp:
+        L.append('Vias in pads: %d (%s); %d part(s) where a dog-bone would do; fab: %s' % (
+            vp['total'], ', '.join('%s %d' % kv for kv in sorted(vp['ok'].items())) or 'none needed', len(vp['bad']), vp.get('fab', '-')))
+    if res.get('via_pad') is not None:
+        L.append('Vias closer than the preferred gap to a pad of another net: %d' % len(res['via_pad']))
+    if res.get('geometry'):
+        L.append('Track geometry: %s' % ', '.join('%s %d' % kv for kv in res['geometry'].items()))
     from .quality import IMPACTS, IMPACT_NAMES, impact
     by = {k: [f for f in fl if impact(f) == k] for k in IMPACTS}
     L.append('By impact: %s.' % ', '.join('%s %d' % (IMPACT_NAMES[k].lower(), len(v)) for k, v in by.items()))
@@ -681,8 +749,31 @@ def router_rules(cfg, board, netclass, nets, layers, width=None):
             area = outline if ok_area is None else outline.difference(ok_area)
             bad[L] = area.difference(skip)
         cost = None if rule['mode'] == 'require' else rule['cost']
+        avoid = []
+        if rule.get('avoid_split'):
+            areas = {}
+            for z in board.get('zones', []):
+                for M in z['layers']:
+                    d = areas.setdefault(M, {}); d[z['net']] = d.get(z['net'], 0.0) + rings_poly(z['pts']).area
+            sp = split_layers(areas, outline.area or 1.0, rule['split_share'])
+            avoid = [L for L in layers if any(M in sp for M in neighbours(stack, L))]
+            if len(avoid) >= len(layers):
+                avoid = []            # every layer has a split neighbour: nothing to prefer
+        gbad = {}
+        if rule.get('prefer_ground'):
+            gp = [gnd]
+            for L in layers:
+                refs = [referenced_area(board, M, gp) for M in neighbours(stack, L)]
+                refs = [g for g in refs if g is not None]
+                gbad[L] = (outline.difference(unary_union(refs)) if refs else outline).difference(bad[L]).difference(skip)
         for n in mine:
             own = unary_union([Point(x, y).buffer(max(rule['own_margin'], 0.5) + 0.5) for x, y in pads_of.get(n, [])] or [Polygon()])
+            for L in avoid:             # (the net's own pads keep their way out)
+                out.setdefault(n, []).append(((L,), outline.difference(own), cost))
+            for L, g in gbad.items():
+                g = grow(g, n).difference(own)
+                if not g.is_empty:
+                    out.setdefault(n, []).append(((L,), g, rule['cost']))
             for L in layers:
                 g = grow(bad[L], n).difference(own)
                 if not g.is_empty:

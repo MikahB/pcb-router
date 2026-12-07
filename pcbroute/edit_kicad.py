@@ -457,6 +457,20 @@ def main():
                         return None
             return None
 
+        def paste_of(p):
+            """the pad's paste opening: {'side', 'area'} (its outline grown by the paste margin), None without paste"""
+            for L, sd in ((pcbnew.F_Paste, 'F'), (pcbnew.B_Paste, 'B')):
+                if p.IsOnLayer(L):
+                    bb = p.GetBoundingBox()
+                    w, h = T(bb.GetWidth()), T(bb.GetHeight())
+                    try:
+                        m = p.GetSolderPasteMargin(L)
+                    except TypeError:
+                        m = p.GetSolderPasteMargin()
+                    mx, my = (T(m.x), T(m.y)) if hasattr(m, 'x') else (T(m), T(m))
+                    return {'side': sd, 'area': round(max(0.0, w + 2 * mx) * max(0.0, h + 2 * my), 4)}
+            return None
+
         def crtyd_rings(f):
             c = f.GetCourtyard(pcbnew.B_CrtYd if f.IsFlipped() else pcbnew.F_CrtYd)
             return rings(c) if c.OutlineCount() else []
@@ -506,7 +520,8 @@ def main():
                 pads.append({'ref': pr['ref'], 'n': pr['pad'], 'net': pr['net'], 'x': round(pr['x'], 4), 'y': round(pr['y'], 4),
                              'bbox': [round(v, 4) for v in pr['bbox']], 'through': pr['through'],
                              'layers': [L for L in cu if p.IsOnLayer(b.GetLayerID(L))],
-                             'zone_connection': int(p.GetLocalZoneConnection()), 'mask': mask_of(p), 'poly': pad_poly(p)})
+                             'zone_connection': int(p.GetLocalZoneConnection()), 'mask': mask_of(p), 'poly': pad_poly(p),
+                             'paste': paste_of(p)})
         for t in b.GetDrawings():
             sh = shape_rec(t, None)
             if sh:

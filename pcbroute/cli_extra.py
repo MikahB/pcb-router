@@ -34,7 +34,7 @@ def add_parsers(sub):
     add_edit_parsers(sub)
 
 
-EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'drc-gate', 'stubs', 'silk', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
+EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'dfm', 'drc-gate', 'stubs', 'silk', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
 
 
 def _xy(s):
@@ -75,6 +75,9 @@ def add_edit_parsers(sub):
                        'fences, group spacing, RF ground pads) on a board (read-only)')
     common(s, out=False)
     s.add_argument('--rules', help='a JSON file with the "layout_rules" (instead of, or on top of, the --config ones)')
+    s = sub.add_parser('dfm', help='what an assembler would flag (pad gaps, vias near and in pads, tall parts at connectors, '
+                       'courtyards, fiducials, paste on exposed pads), ranked: blocks manufacture, assembly risk, cosmetic (read-only)')
+    common(s, out=False)
     s = sub.add_parser('drc-gate', help='KiCad DRC as the post-route gate: the project\'s checks and the strict profile '
                        '(the checks a project may turn off, back on); exit 3 when it fails (read-only)')
     common(s, out=False)
@@ -177,6 +180,10 @@ def _print_edit(cmd, r, as_json):
     if cmd == 'layout-check':
         from .layoutrules import report_lines
         print('\n'.join(report_lines(r, max_lines=10 ** 6)))
+        return
+    if cmd == 'dfm':
+        from .hygiene import dfm_lines
+        print('\n'.join(dfm_lines(r)))
         return
     if cmd == 'drc-gate':
         print('DRC gate %s' % ('passed' if r['passed'] else 'FAILED'))
@@ -325,6 +332,8 @@ def dispatch_edit(a):
             r = E.stubs(a.board, None if a.dry_run else a.out, cfg=cfg, check_drc=not a.no_drc)
         elif a.cmd == 'drc-gate':
             r = E.drc_gate(a.board, cfg=cfg)
+        elif a.cmd == 'dfm':
+            r = E.dfm(a.board, cfg=cfg)
         elif a.cmd == 'rip-drc':
             r = E.rip_drc(a.board, a.out, drc=a.drc, types=a.types, refs=a.refs, uuids=a.uuids, cfg=cfg)
         elif a.cmd == 'swap-footprint':

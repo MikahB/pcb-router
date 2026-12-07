@@ -150,6 +150,18 @@ def layout_check(board, cfg=None):
     return res
 
 
+def dfm(board, cfg=None):
+    """the assembly DFM report (hygiene.dfm): pad gaps, vias near and in pads, tall parts at connectors, courtyards,
+    fiducials, paste on exposed pads, by impact. read-only"""
+    from . import hygiene
+    try:
+        res = hygiene.dfm(layout_facts(board, cfg), cfg)
+    except ValueError as e:
+        raise EditError(str(e))
+    res['board'] = board
+    return res
+
+
 def fence(board, out=None, cfg=None):
     """ground via fences along the RF tracks (fence.py): the vias planned on board and, when out is given, written to a
     copy (zones refilled). Run KiCad's DRC on the result"""

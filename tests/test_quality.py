@@ -28,7 +28,8 @@ def only(res, rule):
 
 
 def run(f, **kw):
-    off = dict(fence=False, pads=False, silk=False, courtyard=False, mating=False, widths=False, diff_pairs=False)
+    off = dict(fence=False, pads=False, silk=False, courtyard=False, mating=False, widths=False, diff_pairs=False,
+               slivers=False, via_in_pad=False, via_pad=False, geometry=False, assembly=False)
     off.update(kw)
     return LR.check(f, {'layout_rules': off})
 
