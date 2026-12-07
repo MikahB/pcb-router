@@ -8,3 +8,4 @@ out/
 .pytest_cache/
 build/
 bench-out/
+regress/work/
