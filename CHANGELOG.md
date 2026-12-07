@@ -4,6 +4,57 @@ pcb-router follows [semantic versioning](https://semver.org) from 1.0. Until the
 `route.json` keys and defaults may change between releases; `pcb-router check` names keys it no longer
 knows, and a config written for a newer format (`"version"`) is refused with a message.
 
+## Unreleased
+
+- `layout_rules` in `route.json`: rules for RF and mixed-signal boards, per net class and region, from
+  an outside review of an 8-layer SDR card that the router routed. The router follows them, and
+  `pcb-router layout-check` (MCP `layout_check`, report.md "Layout rules") checks any board against them:
+  - keep-out `regions` that only some netclasses (and named supplies) may enter, from a polygon or a
+    KiCad rule area;
+  - `reference`: single-ended fast nets stay over plane fill on an adjacent layer (`require` / `prefer`);
+    the check lists every stretch with no reference and every plane edge crossed, with a stitching cap
+    to suggest;
+  - `fence`: RF track with no ground via close by. The router keeps room along RF copper, and
+    `pcb-router fence` adds the vias to a copy of the board;
+  - `groups`: part groups (TX / RX) closer than `min_gap` with nothing between them;
+  - `pads`: RF parts' ground pads connect solid. The working copy sets them solid.
+  - `silk`: silkscreen text off the board edge, over mask openings or too small, and user-facing parts
+    (connectors, LEDs, buttons, test points) with no label;
+  - `courtyard`: overlapping courtyards (an error unless the pair is in `allow`), copper pads of two parts
+    closer than `pad_gap` (0.20 mm; different nets an error, the same net a warning, the nets named), and
+    a `min_gap` that the courtyard fixer keeps when it has room;
+  - `mating`: parts taller than 1.5 mm next to a U.FL / MHF connector, with heights from a Height field or
+    the 3D model, and a longer keep-out on the cable side (`exit`, `exit_angle`);
+  - `widths`: one track width per net (its class's), neck-downs at pads aside;
+  - `diff_pairs`: length match, coupled length at the class gap, pair width.
+
+  - `slivers`: pours broken into pieces under 1 mm² or 0.3 mm wide, and pieces held by a single via;
+  - `via_in_pad`: vias in pads only on BGA balls, exposed pads and RF ground pads (a dog-bone elsewhere), and a
+    warning when the fab order does not fill and cap them (`fab.house`, `fab.filled_vias`; JLC does from 6 layers);
+  - `via_pad`: vias closer than a preferred 0.15 mm to a pad of another net;
+  - `geometry`: T-junctions, odd angles, arcs, acid traps and collinear segments, counted;
+  - `assembly`: fiducials, and one paste opening over a large exposed pad;
+  - `diff_pairs` also checks PCIe care: the same vias and length per layer on P and N, a ground return via by
+    every signal via, a symmetric fan-out that keeps the gap;
+  - `reference`: `prefer_ground` (a power plane is a weaker reference) and `avoid_split` (a class stays off layers
+    next to a split plane; the router keeps it off them).
+
+  Findings are grouped by impact: blocks manufacture, assembly risk, cosmetic or review. `pcb-router dfm` lists what
+  an assembler would flag, ranked the same way.
+- `pcb-router silk`: a copy of the board with reference texts moved, shrunk or hidden so none sits over
+  pads, other silkscreen or the board edge, labels shown on connectors, LEDs and test points, and silkscreen
+  lines cut back from pads. The silk check now also reports silkscreen over silkscreen.
+- Track stubs (`finish.stubs`, on by default, and `pcb-router stubs`): after routing, tracks that end only
+  in a copper pour or nowhere are removed, ends beside a pad are extended to its centre, short pieces on a
+  pad or via are removed and collinear runs merged; kept only when KiCad's DRC is no worse.
+- `drc_gate`: KiCad's DRC on the routed board fails the run (exit code 3) on shorts, crossings, dangling
+  copper and clearance errors of ours; unconnected items too with `"unconnected": true`. A strict run forces
+  the checks a project may turn off back on and lists the ones it ignores. `pcb-router drc-gate` runs it on
+  any board.
+- `decap`: `limits` per supply and value, and a cap at a choke or ferrite that is far from its IC pin is now
+  a warning (`at_choke: "note"` for the old behaviour).
+- `zones[].pad_connection`.
+
 ## 0.1.0a1
 
 First public alpha.

@@ -19,7 +19,7 @@ import re
 
 DEFAULTS = {'max_mm': 3.0, 'bulk_mm': 8.0, 'small_uf': 1.0, 'cap_refs': r'^C[A-Z]*\d+', 'ic_refs': r'^(U|IC|OSC|Y|X)[A-Z]*\d+',
             'choke_refs': r'^(L|FB)[A-Z]*\d+', 'ground': r'(^|/)(GND|AGND|DGND|PGND|SGND|GNDA|GNDD|GNDPWR|VSS|VSSA|EARTH)[^/]*$',
-            'max_pads': 40, 'mirror_mm': 1.5}
+            'max_pads': 40, 'mirror_mm': 1.5, 'limits': [], 'at_choke': 'warn'}
 POWER_TYPES = ('power_in', 'power_out')
 SNAP = 0.01
 
@@ -30,6 +30,22 @@ def settings(cfg=None):
     if isinstance(c, dict):
         d.update({k: v for k, v in c.items() if k != 'enabled'})
     return d
+
+
+def limit_rule(S, c):
+    """the first of S['limits'] that matches cap c ({'net', 'f', 'ref'}): a rule {'mm', and any of 'nets' (regex on
+    the supply), 'refs' (regex), 'max_uf' / 'min_uf' (the value)}, or None"""
+    for r in S.get('limits') or []:
+        if r.get('nets') and not re.search(r['nets'], c['net']):
+            continue
+        if r.get('refs') and not re.search(r['refs'], c['ref']):
+            continue
+        if r.get('max_uf') is not None and (c['f'] is None or c['f'] > r['max_uf'] * 1e-6 * 1.0001):
+            continue
+        if r.get('min_uf') is not None and (c['f'] is None or c['f'] < r['min_uf'] * 1e-6 * 0.9999):
+            continue
+        return r
+    return None
 
 
 def enabled(cfg):
@@ -162,6 +178,9 @@ def check(facts, cfg=None):
         bulk = c['f'] is not None and c['f'] > S['small_uf'] * 1e-6 * 1.0001
         rec['kind'] = 'bulk' if bulk else 'decoupling' if c['f'] is not None else 'unknown value'
         lim = S['bulk_mm'] if bulk else S['max_mm']
+        rule = limit_rule(S, c)
+        if rule is not None:
+            lim = rule['mm']
         if not cand:
             rec.update(pin=None, mm=None, note='no IC power pin on %s' % _short(c['net']))
             out_caps.append(rec)
@@ -181,8 +200,15 @@ def check(facts, cfg=None):
             do, q = min(others, key=lambda t: t[0])
             if do < d and do <= S['mirror_mm']:
                 rec['at_other_pin'] = {'pin': '%s.%s' % (q['ref'], q['pin']), 'net': _short(q['net']), 'mm': round(do, 2)}
-        if rec.get('at_choke'):
+        if rec.get('at_choke') and (S['at_choke'] == 'note' or d <= lim):
             rec['note'] = 'nearest pad of %s is the choke/ferrite %s: a bias feed or RF ground? not flagged' % (rec['net'], rec['at_choke'])
+        elif rec.get('at_choke'):
+            # at a choke, far from the IC: the RF ground of a bias feed, or a decap that ended up at the wrong end. A
+            # warning (at_choke 'note' turns it off): the IC's pin may still want a cap of this value of its own
+            rec['flag'] = 'cap %s (%s, %s) is %.1f mm from %s (limit %g mm); it sits at the choke/ferrite %s: if it is the ' \
+                          'RF ground of a bias feed, fine; if it decouples %s, move it to the pin' % (
+                              c['ref'], c['value'] or '?', rec['net'], d, rec['pin'], lim, rec['at_choke'], rec['pin'])
+            flags.append({'kind': 'cap at choke', 'ref': c['ref'], 'text': rec['flag'], 'severity': 'warning'})
         elif d > lim:
             rec['flag'] = '%s %s (%s, %s) is %.1f mm from %s (limit %g mm)' % ('bulk cap' if bulk else 'cap', c['ref'], c['value'] or '?',
                                                                                rec['net'], d, rec['pin'], lim)
@@ -240,7 +266,7 @@ def report_lines(res, max_lines=40):
         L.append('- %s%s' % ('' if f['severity'] == 'error' else '(warning) ', f['text']))
     if len(fl) > max_lines:
         L.append('- ... %d more (pcb-router decap-check)' % (len(fl) - max_lines))
-    notes = [c for c in res['caps'] if c.get('at_choke')]
+    notes = [c for c in res['caps'] if c.get('at_choke') and not c.get('flag')]
     if notes:
         L += ['', 'At a choke or ferrite, not flagged: ' + ', '.join('%s (%s)' % (c['ref'], c['at_choke']) for c in notes)]
     return L

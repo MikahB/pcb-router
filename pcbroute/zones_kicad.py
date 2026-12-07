@@ -2,8 +2,10 @@
 # extensions) added and the input cleaned up.
 #   python zones_kicad.py src.kicad_pcb dst.kicad_pcb work.json report.json
 # work.json: {"zones": [{net, layer, poly [[x, y] mm ...], priority, template: "existing"|"none", name,
-#             clearance?, min_width?, drop_close_vias?}], "cleanup": {"duplicate_vias": true}} with every value
-#             resolved (pcbroute/zones.py does that).
+#             clearance?, min_width?, drop_close_vias?, pad_connection?}], "cleanup": {"duplicate_vias": true},
+#             "rf_pads": {classes, ground} | null} with every value resolved (pcbroute/zones.py does that).
+# rf_pads (layout_rules.pads): ground pads of RF parts (a part with a pad on a net of those classes) whose pad and
+# footprint inherit the zone connection are set to connect solid (no thermal relief).
 # Per zone: a copy of the net's largest zone on that layer (same settings) or a new zone, with the new outline
 # and priority; then same-net vias inside it that are closer than the hole-to-hole minimum and have no track
 # are dropped (the new copper made them redundant); then every zone is refilled and the board saved as dst.
@@ -19,7 +21,8 @@ M = 1e6
 W = json.load(open(spec))
 Z = W.get('zones', [])
 CLEAN = W.get('cleanup', {})
-out = {'zones': [], 'dropped_vias': [], 'close_vias_kept': [], 'errors': []}
+out = {'zones': [], 'dropped_vias': [], 'close_vias_kept': [], 'errors': [], 'rf_pads_solid': []}
+CONN = {'solid': pcbnew.ZONE_CONNECTION_FULL, 'thermal': pcbnew.ZONE_CONNECTION_THERMAL, 'none': pcbnew.ZONE_CONNECTION_NONE}
 h2h = b.GetDesignSettings().m_HoleToHoleMin / M
 
 
@@ -73,6 +76,8 @@ for k, s in enumerate(Z):
         z.SetLocalClearance(int(round(s['clearance'] * M)))
     if s.get('min_width') is not None:
         z.SetMinThickness(int(round(s['min_width'] * M)))
+    if s.get('pad_connection') in CONN:
+        z.SetPadConnection(CONN[s['pad_connection']])
     b.Add(z)
     new.append((k, s, z))
 
@@ -144,6 +149,36 @@ if CLEAN.get('duplicate_vias', True):
 for v in vias:
     if id(v) in gone:
         b.Remove(v)
+
+RF = W.get('rf_pads')
+if RF:
+    import re
+    cls_re, gnd_re = re.compile(RF['classes']), re.compile(RF['ground'])
+    ns = b.GetDesignSettings().m_NetSettings
+
+    def is_rf(n):
+        try:
+            return bool(n) and bool(cls_re.fullmatch(ns.GetEffectiveNetClass(n).GetName()))
+        except Exception:
+            return False
+    for f in b.GetFootprints():
+        pads = list(f.Pads())
+        if not any(is_rf(p.GetNetname()) for p in pads) or f.GetLocalZoneConnection() != pcbnew.ZONE_CONNECTION_INHERITED:
+            continue
+        for p in pads:
+            if not gnd_re.search(p.GetNetname() or '') or p.GetLocalZoneConnection() != pcbnew.ZONE_CONNECTION_INHERITED:
+                continue
+            # per layer of the pad, the zone of its net that holds it (the highest priority): KiCad uses its setting
+            zs = []
+            for L in p.GetLayerSet().CuStack():
+                at = [z for z in b.Zones() if not z.GetIsRuleArea() and z.GetNetCode() == p.GetNetCode() and z.IsOnLayer(L)
+                      and z.Outline().Contains(p.GetPosition())]
+                if at:
+                    zs.append(max(at, key=lambda z: z.GetAssignedPriority()))
+            if not zs or all(z.GetPadConnection() == pcbnew.ZONE_CONNECTION_FULL for z in zs):
+                continue                # no zone there, or solid already
+            p.SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL)
+            out['rf_pads_solid'].append('%s.%s' % (f.GetReference(), p.GetNumber()))
 
 pcbnew.ZONE_FILLER(b).Fill(b.Zones())
 for k, s, z in new:

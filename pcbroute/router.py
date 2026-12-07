@@ -112,6 +112,8 @@ class Router:
         self.hard_at = 1e3          # from this present cost on, other nets' cells are walls (no search through them)
         self.novia = np.zeros((self.NY, self.NX), bool)
         self.own_cost = {}           # net -> (cells (n, 3), costs): static cost (in B) this net doesn't pay (its own via spots)
+        self.net_forbid = {}         # net -> (fine (nl, FH, FW) bool, coarse via (NY, NX) bool): layout-rule keep-outs
+        self.net_extra = {}          # net -> (nl, NY, NX) float32: layout-rule cost on top of Hc (set_net_rules)
         self.block = None            # object with key(net) and mask(net) -> bool (nl, FH, FW) extra keep-outs
         #                              (optional mask_box / via_mask_box(net, j0, j1, i0, i1): the same inside a fine box)
         self.paths = {}; self._sflat = {}; self._bkey = {}; self._grow = {}
@@ -142,6 +144,59 @@ class Router:
             self.netwl.pop(net, None)
         self.netlay[net] = set(layers or self.layers)
         self.netvia[net] = bool(vias)
+
+    def _geom_fine(self, g):
+        """fine (FH, FW) bool: the router's fine points inside the shapely geometry g"""
+        import shapely
+        m = self.m
+        xs = m.xs[2 * self.ci0:2 * self.ci0 + self.FW]; ys = m.ys[2 * self.cj0:2 * self.cj0 + self.FH]
+        out = np.zeros((self.FH, self.FW), bool)
+        if g.is_empty:
+            return out
+        x0, y0, x1, y1 = g.bounds
+        i0, i1 = np.searchsorted(xs, x0), np.searchsorted(xs, x1, 'right')
+        j0, j1 = np.searchsorted(ys, y0), np.searchsorted(ys, y1, 'right')
+        if i1 <= i0 or j1 <= j0:
+            return out
+        X, Y = np.meshgrid(xs[i0:i1], ys[j0:j1])
+        shapely.prepare(g)
+        out[j0:j1, i0:i1] = shapely.contains_xy(g, X, Y)
+        return out
+
+    def set_net_rules(self, rules):
+        """layout rules (layoutrules.router_rules): {net: [(layers, geometry, cost or None)]}. None: a keep-out (no
+        track on those layers, no via anywhere in it); a cost: that much extra per cell. Nets with the same rules share
+        their masks"""
+        shared = {}; geo = {}
+        for net, rs in rules.items():
+            key = tuple(sorted((tuple(L), id(g), c) for L, g, c in rs))
+            if key not in shared:
+                FB = None; VM = None; EX = None
+                for L, g, c in rs:
+                    if id(g) not in geo:
+                        geo[id(g)] = self._geom_fine(g)
+                    f = geo[id(g)]
+                    ks = [self.li[x] for x in L if x in self.li]
+                    if not ks:
+                        continue
+                    if c is None:
+                        if FB is None:
+                            FB = np.zeros((len(self.layers), self.FH, self.FW), bool); VM = np.zeros((self.NY, self.NX), bool)
+                        for k in ks:
+                            FB[k] |= f
+                        VM |= f[0:2 * self.NY:2, 0:2 * self.NX:2]
+                    else:
+                        if EX is None:
+                            EX = np.zeros((len(self.layers), self.NY, self.NX), np.float32)
+                        for k in ks:
+                            EX[k][f[0:2 * self.NY:2, 0:2 * self.NX:2]] += c
+                shared[key] = (FB, VM, EX)
+            FB, VM, EX = shared[key]
+            if FB is not None:
+                self.net_forbid[net] = (FB, VM)
+            if EX is not None:
+                self.net_extra[net] = EX
+        self.clear_cache()
 
     def poly_mask(self, pts):
         from matplotlib.path import Path
@@ -251,6 +306,10 @@ class Router:
                 if f is None:
                     f = mv.free(L, net, wl.get(L, w))[oj:oj + fh, oi:oi + fw]
                 arr[k, :f.shape[0], :f.shape[1]] = f
+            nf = self.net_forbid.get(net)
+            if nf is not None:
+                blk = nf[0][:, 2 * j0:2 * j0 + fh, 2 * i0:2 * i0 + fw]
+                arr[:, :blk.shape[1], :blk.shape[2]][blk] = 0
         vm = None
         if usev:
             nj, ni = j1 - j0, i1 - i0
@@ -258,6 +317,9 @@ class Router:
             vv = via_free_coarse(mv, net, oj, nj, oi, ni)       # mv.via_free(net)[oj:oj + 2 nj:2, oi:oi + 2 ni:2]
             vm = np.zeros((nj, ni), bool); vm[:vv.shape[0], :vv.shape[1]] = vv
             vm &= ~self.novia[j0:j1, i0:i1]
+            nf = self.net_forbid.get(net)
+            if nf is not None:
+                vm &= ~nf[1][j0:j1, i0:i1]
         self._base.put(key, (v[0] if v is not None else np.packbits(arr, axis=-1), vm))     # 1 bit per point
         return arr, vm
 
@@ -508,6 +570,9 @@ class Router:
             off = None; U = self.U; Hc = self.Hc
         usev = self.netvia.get(net, False)
         FB, VM = self.masks(net, box, usev)
+        ex = self.net_extra.get(net)
+        if ex is not None:            # a new array: own_cost below changes this one, never self.Hc
+            Hc = Hc + (ex if off is None else ex[:, j0:j1, i0:i1])
         hard = pres >= self.hard_at
         mk = None
         if box != self.full and not check and not hard:

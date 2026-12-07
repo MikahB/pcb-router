@@ -87,9 +87,11 @@ def _on_board(box, outlines):
     return False
 
 
-def moves(board, overlaps, clearance=0.1, margin=0.02, max_move=1.0, step=0.05, rotate=True, clear=None):
+def moves(board, overlaps, clearance=0.1, margin=0.02, max_move=1.0, step=0.05, rotate=True, clear=None, gap=0.0):
     """[{'ref', 'dx', 'dy', 'rot', 'why': 'courtyard'}]: one move per overlapping pair that can be fixed this way.
-    clear(net) -> the net's clearance (the larger of the two nets counts); else `clearance` for every net"""
+    clear(net) -> the net's clearance (the larger of the two nets counts); else `clearance` for every net.
+    gap: the spacing between courtyards to aim for (layout_rules courtyard.min_gap); where no move within max_move
+    leaves that much room, the part only clears the courtyards"""
     from .stage import move_part
     fps = {f['ref']: f for f in board['footprints']}
     npads = {}
@@ -116,7 +118,7 @@ def moves(board, overlaps, clearance=0.1, margin=0.02, max_move=1.0, step=0.05, 
                     return False
         return True
 
-    def search(ref):
+    def search(ref, gap=0.0):
         f = fps[ref]; c0 = boxes[ref]
         near = {r for r, bx in boxes.items() if r != ref and _hit(c0, bx) and frozenset((r, ref)) not in flagged}
         reach = max_move + 1.0
@@ -146,7 +148,7 @@ def moves(board, overlaps, clearance=0.1, margin=0.02, max_move=1.0, step=0.05, 
                     c2 = [c[0] + dx, c[1] + dy, c[2] + dx, c[3] + dy]
                     if not _on_board(c2, outlines):
                         continue
-                    if any(_hit(c2, bx) for bx in others):
+                    if any(_hit(c2, bx, gap) for bx in others):
                         continue
                     if any(t.get('net') != pn and _hit([b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy], _bb(t), max(cl(pn), cl(t.get('net')))) and
                            _gap([b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy], t) < max(cl(pn), cl(t.get('net')))
@@ -161,7 +163,7 @@ def moves(board, overlaps, clearance=0.1, margin=0.02, max_move=1.0, step=0.05, 
         cand = [r for r in (a, b) if not fps[r].get('locked') and bare(r)]
         cand.sort(key=lambda r: (npads.get(r, 0), (boxes[r][2] - boxes[r][0]) * (boxes[r][3] - boxes[r][1])))
         for r in cand:
-            best = search(r)
+            best = (search(r, gap) if gap else None) or search(r)
             if best:
                 _, dx, dy, rot = best
                 out.append({'ref': r, 'dx': round(dx, 4), 'dy': round(dy, 4), 'rot': rot, 'why': 'courtyard'})

@@ -132,6 +132,56 @@ def decap_check(board, cfg=None):
     return res
 
 
+def layout_facts(board, cfg=None, fill=True):
+    """what the layout rules check (edit_kicad.py layout_facts), zones filled"""
+    if not os.path.exists(board):
+        raise EditError('board not found: %s' % board)
+    return _run('layout_facts', {'board': board, 'fill': fill}, cfg)
+
+
+def layout_check(board, cfg=None):
+    """the layout rules of pcbroute/layoutrules.py (route.json "layout_rules") on a board. read-only"""
+    from . import layoutrules
+    try:
+        res = layoutrules.check(layout_facts(board, cfg), cfg)
+    except ValueError as e:
+        raise EditError(str(e))
+    res['board'] = board
+    return res
+
+
+def dfm(board, cfg=None):
+    """the assembly DFM report (hygiene.dfm): pad gaps, vias near and in pads, tall parts at connectors, courtyards,
+    fiducials, paste on exposed pads, by impact. read-only"""
+    from . import hygiene
+    try:
+        res = hygiene.dfm(layout_facts(board, cfg), cfg)
+    except ValueError as e:
+        raise EditError(str(e))
+    res['board'] = board
+    return res
+
+
+def fence(board, out=None, cfg=None):
+    """ground via fences along the RF tracks (fence.py): the vias planned on board and, when out is given, written to a
+    copy (zones refilled). Run KiCad's DRC on the result"""
+    from . import fence as FN
+    if out:
+        check_paths(board, out)
+    try:
+        res = FN.plan(layout_facts(board, cfg), cfg)
+    except ValueError as e:
+        raise EditError(str(e))
+    res['board'] = board
+    if out and res['vias']:
+        args = {'board': board, 'out': out, 'vias': res['vias']}
+        r = _run('add_vias', args, cfg)
+        res.update(out=out, warnings=r.get('warnings', []))
+        _record(out, 'fence', {'board': board, 'out': out, 'vias': len(res['vias'])}, {'added': len(res['vias'])})
+        res['change_log'] = os.path.join(os.path.dirname(os.path.abspath(out)), CHANGES)
+    return res
+
+
 # --- edits -----------------------------------------------------------------------------------------------------
 
 def drc_json(board, cfg=None, timeout=900):
@@ -319,6 +369,88 @@ def _extract(board, cfg=None):
     b = json.load(open(bj))
     os.remove(bj); os.rmdir(td)
     return b
+
+
+def stubs(board, out=None, cfg=None, check_drc=True):
+    """track hygiene (stubs.py): pour stubs and open ends removed, ends beside a small pad extended to its centre,
+    short leftovers removed, collinear runs merged. With out: written to a copy (zones refilled), and kept only
+    when KiCad's DRC finds nothing more unconnected and no new violation (besides fewer dangling tracks)"""
+    from . import stubs as ST
+    if out:
+        check_paths(board, out)
+    res = ST.plan(layout_facts(board, cfg), cfg)
+    res['board'] = board
+    if not out or not (res['remove'] or res['add']):
+        return res
+    project = _project(board, cfg)
+    _copy_rules(board, out, project)
+    _run('straighten_apply', {'board': board, 'out': out, 'remove': res['remove'], 'add': res['add']}, cfg)
+    res['out'] = out
+    if check_drc:
+        from . import kicad as K
+        from .drc import STRICT, drc
+        cli = K.require_cli(cfg or {})
+        d0, d1 = drc(board, project, cli, force=STRICT), drc(out, project, cli, force=STRICT)
+        if d0 is not None and d1 is not None:
+            hard = lambda v: {k: n for k, n in v.items() if not k.startswith(SKIP_TYPES)}
+            worse = [k for k, n in hard(d1['violations']).items() if n > hard(d0['violations']).get(k, 0)]
+            if len(d1['unconnected']) > len(d0['unconnected']):
+                worse.append('unconnected %d -> %d' % (len(d0['unconnected']), len(d1['unconnected'])))
+            res['drc_before'], res['drc_after'] = d0['violations'], d1['violations']
+            res['unconnected'] = [len(d0['unconnected']), len(d1['unconnected'])]
+            if worse:
+                os.remove(out)
+                res['out'] = None
+                res['refused'] = worse
+                return res
+    _record(out, 'stubs', {'board': board, 'out': out}, {k: len(v) for k, v in res.items()
+                                                       if k in ('remove', 'add', 'stubs', 'kept', 'snapped', 'short', 'merged')})
+    return res
+
+
+def silk(board, out=None, cfg=None):
+    """reference texts moved, shrunk or hidden so that the fab prints them, and user-facing parts' hidden
+    references shown (silk.py). With out: written to a copy, with KiCad's silkscreen DRC counts before and after"""
+    from . import silk as SK
+    if out:
+        check_paths(board, out)
+    res = SK.plan(layout_facts(board, cfg, fill=False), cfg)
+    res['board'] = board
+    edits = res['moves'] + res['shown'] + res['hidden']
+    if not out or not (edits or res['clip']):
+        return res
+    project = _project(board, cfg)
+    _copy_rules(board, out, project)
+    _run('set_silk', {'board': board, 'out': out, 'texts': edits, 'clip': res['clip'], 'fill': False}, cfg)
+    res['out'] = out
+    from . import kicad as K
+    from .drc import STRICT, drc
+    cli = K.require_cli(cfg or {})
+    keys = ('silk_over_copper', 'silk_overlap', 'silk_edge_clearance', 'text_height', 'text_thickness')
+    for tag, bd in (('drc_before', board), ('drc_after', out)):
+        d = drc(bd, project, cli, force=STRICT)
+        res[tag] = {k: (d or {}).get('violations', {}).get(k, 0) for k in keys} if d else None
+    _record(out, 'silk', {'board': board, 'out': out}, {k: len(res[k]) for k in ('moves', 'shown', 'hidden', 'no_room', 'clip')})
+    return res
+
+
+def drc_gate(board, cfg=None):
+    """the DRC gate (quality.gate) on any board: KiCad's DRC as the project sets it and with the strict profile"""
+    from . import kicad
+    from .drc import STRICT, drc, ignored
+    from .quality import gate
+    pro = _project(board, cfg)
+    cli = kicad.require_cli(cfg or {})
+    d = drc(board, pro, cli)
+    if d is None:
+        raise EditError('KiCad DRC failed on %s' % board)
+    real = [u for u in d['unconnected'] if not all(i['k'] == 'zone' for i in u['items'])]
+    summ = {'unconnected': len(d['unconnected']), 'unconnected_real': len(real), 'violations': d['violations'],
+            'unconnected_nets': sorted({u['net'] for u in real})}
+    g = gate(summ, dict(cfg or {}, drc_gate=dict((cfg or {}).get('drc_gate') or {})), drc(board, pro, cli, force=STRICT),
+             ignored(pro))
+    g['project_violations'] = d['violations']
+    return g
 
 
 def _project(board, cfg):

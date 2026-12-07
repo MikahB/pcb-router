@@ -359,6 +359,214 @@ def main():
         out.update(footprints=fps, copper=cu)
         finish()
 
+    # ------------------------------------------------------------------------------------------------ layout_facts
+    # what layoutrules.py checks: tracks and vias with their netclass, pads with their zone connection, footprints,
+    # zones with their fills, rule areas, the stack order. Zones are filled first (as the DRC fills them) unless
+    # a['fill'] is false.
+    if cmd == 'layout_facts':
+        cu = [b.GetLayerName(L) for L in b.GetEnabledLayers().CuStack()]
+        if a.get('fill', True):
+            pcbnew.ZONE_FILLER(b).Fill(b.Zones())
+
+        def rings(ps):
+            """[[outline, hole, hole ...], ...] of a SHAPE_POLY_SET, mm"""
+            out_ = []
+            for i in range(ps.OutlineCount()):
+                ol = ps.Outline(i)
+                r = [[[round(T(ol.CPoint(j).x), 4), round(T(ol.CPoint(j).y), 4)] for j in range(ol.PointCount())]]
+                for h in range(ps.HoleCount(i)):
+                    hl = ps.Hole(i, h)
+                    r.append([[round(T(hl.CPoint(j).x), 4), round(T(hl.CPoint(j).y), 4)] for j in range(hl.PointCount())])
+                out_.append(r)
+            return out_
+        classes = {}
+
+        def cls(n):
+            if n not in classes:
+                try:
+                    classes[n] = ds.m_NetSettings.GetEffectiveNetClass(n).GetName()
+                except Exception:
+                    classes[n] = 'Default'
+            return classes[n]
+        tr, vi = [], []
+        for t in b.GetTracks():
+            n = t.GetNetname(); cls(n)
+            for c in copper(t):
+                if c[0] == 'via':
+                    vi.append({'net': n, 'x': round(c[1], 4), 'y': round(c[2], 4), 'r': round(c[3], 4), 'id': t.m_Uuid.AsString()})
+                else:
+                    tr.append({'net': n, 'layer': c[5], 'a': [round(v, 4) for v in c[1]], 'b': [round(v, 4) for v in c[2]],
+                               'w': round(2 * c[3], 4), 'id': t.m_Uuid.AsString(), 'arc': t.Type() == pcbnew.PCB_ARC_T})
+        fps, pads, silk, silk_shapes = [], [], [], []
+        SILK = {pcbnew.F_SilkS: 'F', pcbnew.B_SilkS: 'B'}
+
+        def silk_rec(t, ref):
+            """a visible text on a silkscreen layer: its box, height and stroke, mm"""
+            if t.GetLayer() not in SILK or not t.IsVisible():
+                return None
+            try:
+                txt = t.GetShownText(True)
+            except TypeError:
+                txt = t.GetShownText()
+            if not txt.strip():
+                return None
+            bb = t.GetBoundingBox()
+            return {'ref': ref, 'side': SILK[t.GetLayer()], 'text': txt, 'h': round(T(t.GetTextHeight()), 4),
+                    'stroke': round(T(t.GetEffectiveTextPenWidth()), 4), 'x': round(T(t.GetPosition().x), 4),
+                    'y': round(T(t.GetPosition().y), 4),
+                    'bbox': [round(T(v), 4) for v in (bb.GetLeft(), bb.GetTop(), bb.GetRight(), bb.GetBottom())]}
+
+        def shape_rec(g, ref):
+            """a silkscreen line, arc, circle or polygon: a segment with its width, else its box"""
+            if g.Type() != pcbnew.PCB_SHAPE_T or g.GetLayer() not in SILK:
+                return None
+            r = {'ref': ref, 'side': SILK[g.GetLayer()], 'w': round(T(g.GetWidth()), 4), 'id': g.m_Uuid.AsString()}
+            if g.GetShape() == pcbnew.SHAPE_T_SEGMENT:
+                r.update(k='seg', a=[round(T(g.GetStart().x), 4), round(T(g.GetStart().y), 4)],
+                         b=[round(T(g.GetEnd().x), 4), round(T(g.GetEnd().y), 4)])
+            else:
+                bb = g.GetBoundingBox()
+                r.update(k='box', bbox=[round(T(v), 4) for v in (bb.GetLeft(), bb.GetTop(), bb.GetRight(), bb.GetBottom())])
+            return r
+
+        def mask_of(p):
+            """the pad's solder mask openings: [side, [l, t, r, b]] (the pad's box grown by its mask expansion)"""
+            res = []
+            for L, sd in ((pcbnew.F_Mask, 'F'), (pcbnew.B_Mask, 'B')):
+                if p.IsOnLayer(L):
+                    try:
+                        e = T(p.GetSolderMaskExpansion(L))
+                    except TypeError:
+                        e = T(p.GetSolderMaskExpansion())
+                    bb = p.GetBoundingBox()
+                    res.append([sd, [round(T(bb.GetLeft()) - e, 4), round(T(bb.GetTop()) - e, 4),
+                                     round(T(bb.GetRight()) + e, 4), round(T(bb.GetBottom()) + e, 4)]])
+            return res
+
+        def pad_poly(p):
+            """the pad's copper outline on its first copper layer (rings), None if KiCad can't give it"""
+            for L in (pcbnew.F_Cu, pcbnew.B_Cu) + tuple(b.GetLayerID(x) for x in cu):
+                if p.IsOnLayer(L):
+                    try:
+                        try:
+                            ps = p.GetEffectivePolygon(L, pcbnew.ERROR_INSIDE)
+                        except TypeError:
+                            ps = p.GetEffectivePolygon(pcbnew.ERROR_INSIDE)
+                        return rings(ps)
+                    except Exception:
+                        return None
+            return None
+
+        def paste_of(p):
+            """the pad's paste opening: {'side', 'area'} (its outline grown by the paste margin), None without paste"""
+            for L, sd in ((pcbnew.F_Paste, 'F'), (pcbnew.B_Paste, 'B')):
+                if p.IsOnLayer(L):
+                    bb = p.GetBoundingBox()
+                    w, h = T(bb.GetWidth()), T(bb.GetHeight())
+                    try:
+                        m = p.GetSolderPasteMargin(L)
+                    except TypeError:
+                        m = p.GetSolderPasteMargin()
+                    mx, my = (T(m.x), T(m.y)) if hasattr(m, 'x') else (T(m), T(m))
+                    return {'side': sd, 'area': round(max(0.0, w + 2 * mx) * max(0.0, h + 2 * my), 4)}
+            return None
+
+        def crtyd_rings(f):
+            c = f.GetCourtyard(pcbnew.B_CrtYd if f.IsFlipped() else pcbnew.F_CrtYd)
+            return rings(c) if c.OutlineCount() else []
+
+        def models_of(f):
+            """3D models with their file resolved (env vars expanded), offset, scale and rotation"""
+            res = []
+            for m in f.Models():
+                fn = m.m_Filename
+                try:
+                    fn = pcbnew.ExpandEnvVarSubstitutions(fn, b.GetProject())
+                except Exception:
+                    fn = os.path.expandvars(fn)
+                res.append({'file': m.m_Filename, 'path': fn, 'show': bool(m.m_Show),
+                            'offset': [m.m_Offset.x, m.m_Offset.y, m.m_Offset.z],
+                            'scale': [m.m_Scale.x, m.m_Scale.y, m.m_Scale.z],
+                            'rotate': [m.m_Rotation.x, m.m_Rotation.y, m.m_Rotation.z]})
+            return res
+        for f in b.GetFootprints():
+            bb = f.GetBoundingBox(False)
+            fps.append({'ref': f.GetReference(), 'value': f.GetValue(), 'side': 'B' if f.IsFlipped() else 'F',
+                        'x': T(f.GetPosition().x), 'y': T(f.GetPosition().y), 'sheet': f.GetSheetfile(),
+                        'bbox': [T(bb.GetLeft()), T(bb.GetTop()), T(bb.GetRight()), T(bb.GetBottom())],
+                        'zone_connection': int(f.GetLocalZoneConnection()), 'fpid': str(f.GetFPIDAsString()),
+                        'locked': f.IsLocked(), 'crtyd': crtyd_rings(f), 'models': models_of(f), 'rot': f.GetOrientationDegrees(),
+                        'fields': {x.GetName(): x.GetText() for x in f.GetFields()
+                                   if x.GetName() not in ('Reference', 'Value', 'Footprint', 'Datasheet')}})
+            rt = f.Reference()
+            rb = rt.GetBoundingBox()
+            fps[-1]['ref_text'] = {'side': SILK.get(rt.GetLayer()), 'layer': b.GetLayerName(rt.GetLayer()),
+                                   'visible': bool(rt.IsVisible()), 'h': round(T(rt.GetTextHeight()), 4),
+                                   'stroke': round(T(rt.GetEffectiveTextPenWidth()), 4), 'angle': rt.GetTextAngleDegrees(),
+                                   'x': round(T(rt.GetPosition().x), 4), 'y': round(T(rt.GetPosition().y), 4),
+                                   'bbox': [round(T(v), 4) for v in (rb.GetLeft(), rb.GetTop(), rb.GetRight(), rb.GetBottom())]}
+            for g in f.GraphicalItems():
+                sh = shape_rec(g, f.GetReference())
+                if sh:
+                    silk_shapes.append(sh)
+            for t in [f.Reference(), f.Value()] + [g for g in f.GraphicalItems() if g.Type() == pcbnew.PCB_TEXT_T]:
+                s_ = silk_rec(t, f.GetReference())
+                if s_:
+                    s_['kind'] = 'reference' if t is f.Reference() or s_['text'] == f.GetReference() else \
+                        'value' if t is f.Value() else 'text'
+                    silk.append(s_)
+            for p in f.Pads():
+                pr = pad_rec(f, p); cls(pr['net'])
+                pads.append({'ref': pr['ref'], 'n': pr['pad'], 'net': pr['net'], 'x': round(pr['x'], 4), 'y': round(pr['y'], 4),
+                             'bbox': [round(v, 4) for v in pr['bbox']], 'through': pr['through'],
+                             'layers': [L for L in cu if p.IsOnLayer(b.GetLayerID(L))],
+                             'zone_connection': int(p.GetLocalZoneConnection()), 'mask': mask_of(p), 'poly': pad_poly(p),
+                             'paste': paste_of(p)})
+        for t in b.GetDrawings():
+            sh = shape_rec(t, None)
+            if sh:
+                silk_shapes.append(sh)
+            if t.Type() in (pcbnew.PCB_TEXT_T, getattr(pcbnew, 'PCB_TEXTBOX_T', -1)):
+                s_ = silk_rec(t, None)
+                if s_:
+                    s_['kind'] = 'board'
+                    silk.append(s_)
+        zones, areas = [], []
+        for z in b.Zones():
+            layers = [b.GetLayerName(L) for L in z.GetLayerSet().Seq() if b.GetLayerName(L) in cu]
+            if z.GetIsRuleArea():
+                areas.append({'name': z.GetZoneName(), 'layers': layers, 'pts': rings(z.Outline()),
+                              'no': [k for k, g in (('vias', z.GetDoNotAllowVias), ('tracks', z.GetDoNotAllowTracks),
+                                                    ('pads', z.GetDoNotAllowPads), ('footprints', z.GetDoNotAllowFootprints),
+                                                    ('zone fills', z.GetDoNotAllowZoneFills)) if g()]})
+                continue
+            cls(z.GetNetname())
+            for L in layers:
+                zones.append({'net': z.GetNetname(), 'name': z.GetZoneName(), 'layer': L, 'priority': z.GetAssignedPriority(),
+                              'outline': rings(z.Outline()), 'fill': rings(z.GetFilledPolysList(b.GetLayerID(L))),
+                              'pad_connection': int(z.GetPadConnection())})
+        ol = pcbnew.SHAPE_POLY_SET()
+        try:
+            b.GetBoardPolygonOutlines(ol, True)
+        except TypeError:
+            b.GetBoardPolygonOutlines(ol)
+        cw = {}
+        for n in classes:
+            try:
+                c = ds.m_NetSettings.GetEffectiveNetClass(n)
+                cw[classes[n]] = {'track': T(c.GetTrackWidth()), 'dp_width': T(c.GetDiffPairWidth()),
+                                  'dp_gap': T(c.GetDiffPairGap())}
+            except Exception:
+                pass
+        out.update(board=os.path.abspath(a['board']), layers=cu, tracks=tr, vias=vi, pads=pads, footprints=fps, zones=zones,
+                   rule_areas=areas, silk=silk, silk_shapes=silk_shapes,
+                   class_widths=cw,
+                   netclass=classes, outline=rings(ol), clearance={n: round(clearance_of(n), 4) for n in classes},
+                   via=[T(ds.GetCurrentViaSize()), T(ds.GetCurrentViaDrill())], min_clearance=T(ds.m_MinClearance),
+                   hole_to_hole=T(ds.m_HoleToHoleMin), hole_clearance=T(ds.m_HoleClearance),
+                   edge_clearance=T(ds.m_CopperEdgeClearance))
+        finish()
+
     # --- edits: the copper of a part's pads ---------------------------------------------------------------------
     tracks = list(b.GetTracks())
 
@@ -548,6 +756,53 @@ def main():
             add_track(a['layer'], (x, y), a['to'], net, a.get('width') or width_of(me))
         out.update(net=short(me), at=[x, y], via=[d, drill], stub=a.get('to'), ripped=ripped)
         save(); check_saved(); finish()
+
+    if cmd == 'add_vias':
+        # many through vias at once (a via fence), no stubs: the caller (fence.py) picked spots clear of other copper
+        for v_ in a['vias']:
+            net = find_net(v_['net']); d, drill = v_['via']
+            v = pcbnew.PCB_VIA(b); v.SetPosition(V(v_['x'], v_['y'])); v.SetWidth(int(round(d * M))); v.SetDrill(int(round(drill * M)))
+            v.SetViaType(pcbnew.VIATYPE_THROUGH); v.SetNet(net); b.Add(v); added.append((key(v), net.GetNetname()))
+        out.update(added=len(a['vias']))
+        save(); check_saved(); finish()
+
+    if cmd == 'set_silk':
+        # reference texts moved, resized or hidden: [{ref, x, y, h, stroke, angle, visible}]
+        for e in a['texts']:
+            t = find_fp(e['ref']).Reference()
+            if 'x' in e:
+                t.SetPosition(V(e['x'], e['y']))
+            if e.get('h'):
+                t.SetTextSize(pcbnew.VECTOR2I(int(round(e['h'] * M)), int(round(e['h'] * M))))
+            if e.get('stroke'):
+                t.SetTextThickness(int(round(e['stroke'] * M)))
+            if e.get('angle') is not None:
+                t.SetTextAngleDegrees(e['angle'])
+            if 'visible' in e:
+                t.SetVisible(bool(e['visible']))
+            if e.get('layer'):
+                t.SetLayer(b.GetLayerID(e['layer']))
+        # silkscreen lines clipped: [{id, pieces: [[[x, y], [x, y]], ...]}] (no pieces: the line goes)
+        owners = {}
+        for f in b.GetFootprints():
+            for g in f.GraphicalItems():
+                owners[g.m_Uuid.AsString()] = (f, g)
+        for g in b.GetDrawings():
+            owners[g.m_Uuid.AsString()] = (None, g)
+        clipped = 0
+        for e in a.get('clip', []):
+            if e['id'] not in owners:
+                continue
+            f, g = owners[e['id']]
+            for pa, pb in e['pieces']:
+                n = pcbnew.PCB_SHAPE(f if f is not None else b)
+                n.SetShape(pcbnew.SHAPE_T_SEGMENT); n.SetLayer(g.GetLayer()); n.SetWidth(g.GetWidth())
+                n.SetStart(V(*pa)); n.SetEnd(V(*pb))
+                (f if f is not None else b).Add(n)
+            (f if f is not None else b).Remove(g); GRAVE.append(g)
+            clipped += 1
+        out.update(changed=len(a['texts']), clipped=clipped)
+        save(); finish()
 
     if cmd == 'add_track':
         net = find_net(a['net'])

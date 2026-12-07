@@ -15,6 +15,7 @@ from .stage import run_scenario, score, rip_fn, apply_assign, move_part, stage_r
 from .rules import Rules
 
 from . import kicad
+from .drc import STRICT as STRICT_NAMES
 HERE = os.path.dirname(os.path.abspath(__file__))
 from .config import POWER
 
@@ -631,6 +632,35 @@ def dangling_ids(r):
             if it.get('uuid') and item(it)['net'] not in open_nets]
 
 
+def tidy_stubs(cfg, cur, d, added, report):
+    """track hygiene (stubs.py) on the routed board, kept only when KiCad's DRC is no worse: tracks that end in a
+    pour or nowhere, ends beside a pad, short leftovers, collinear runs. Returns (board, drc summary)"""
+    from .boardedit import stubs, EditError
+    nxt = os.path.join(cfg['out'], 'routed_tidy.kicad_pcb')
+    for x in (nxt, os.path.splitext(nxt)[0] + '.kicad_pro'):
+        if os.path.exists(x):
+            os.remove(x)
+    try:
+        r = stubs(cur, nxt, cfg)
+    except EditError as e:
+        log('stubs: %s' % e); return cur, d
+    n = {k: len(r[k]) for k in ('stubs', 'short', 'snapped', 'merged', 'kept')}
+    if r.get('refused'):
+        log('stubs: not kept, the DRC got worse (%s)' % ', '.join(r['refused']))
+        return cur, d
+    if not r.get('out'):
+        return cur, d
+    copy_project(cfg, nxt)
+    d2 = drc_summary(cfg, nxt, added)
+    log('stubs: %d removed (%d into a pour), %d ends to a pad centre, %d short pieces, %d joints merged; %d kept: %s' % (
+        n['stubs'], sum(1 for x in r['stubs'] if x['why'] == 'pour'), n['snapped'], n['short'], n['merged'], n['kept'], short(d2)))
+    for x in r['kept']:
+        log('  stubs kept %s %s %s-%s: %s' % (x['net'], x['layer'], x['a'], x['b'], x['why']))
+    report['stubs'] = dict(n, kept_list=r['kept'])
+    report['rounds'].append({'board': nxt, 'drc': d2, 'dangling': [], 'cleanup': True})
+    return nxt, d2
+
+
 def cleanup(cfg, cur, d, added, report, tries=5, prefix='routed_clean'):
     """the last tidy-up: duplicate tracks, then every track and via KiCad calls dangling, until none is left (a
     removed via can leave its stub dangling). Kept only when no net gets less connected and no other violation
@@ -797,7 +827,10 @@ def fix_courtyards(cfg, base):
     prs = [p for p in prs if not set(p) & taken]
     from .rules import Rules
     R = Rules(cfg['project'])
-    mv = courtyard.moves(copy.deepcopy(base), prs, clearance=R.min_clearance, max_move=2.0, clear=R.clearance)
+    from .layoutrules import settings
+    S = settings(cfg) or {}
+    gap = (S.get('courtyard') or {}).get('min_gap') or 0.0
+    mv = courtyard.moves(copy.deepcopy(base), prs, clearance=R.min_clearance, max_move=2.0, clear=R.clearance, gap=gap)
     for m in mv:
         log('courtyards: %s moved by (%.2f, %.2f)%s, clear of %s' % (
             m['ref'], m['dx'], m['dy'], ', turned %d deg' % m['rot'] if m['rot'] else '',
@@ -962,6 +995,8 @@ def run(cfg, a):
             checkpoint('plain', rounds)
     if step not in ('cleanup', 'straighten') and d is not None and cfg.get('finish', {}).get('cleanup', True):
         cur, d = cleanup(cfg, cur, d, added, report)
+        if cfg.get('finish', {}).get('stubs', True) is not False:
+            cur, d = tidy_stubs(cfg, cur, d, added, report)
         if rounds:
             checkpoint('cleanup', rounds)
     if step != 'straighten' and d is not None and cfg.get('finish', {}).get('straighten'):
@@ -976,6 +1011,18 @@ def run(cfg, a):
     except Exception as e:
         log('warning: could not refill the zones of %s (%s): refill them in KiCad (B) before plotting' % (final, e))
     report['final'] = final
+    from .quality import gate
+    from .drc import STRICT, drc as kdrc, ignored
+    gcfg = cfg.get('drc_gate', {})
+    strict = None
+    if gcfg is not False and (gcfg or {}).get('strict', True) and d is not None:
+        strict = kdrc(final, cfg.get('project'), kcli(cfg), force=STRICT)      # the checks the project ignores, on
+    report['gate'] = gate(d, cfg, strict, ignored(cfg.get('project') or ''))
+    if report['gate']:
+        g = report['gate']
+        log('DRC gate %s%s%s' % ('passed' if g['passed'] else 'FAILED: ' + '; '.join(g['failures']),
+                                 '; open: ' + '; '.join(g['open']) if g['open'] and g['passed'] else '',
+                                 '' if g['passed'] else ' (exit code %d; drc_gate in route.json)' % g['exit_code']))
     report['diagnosis'] = []
     if d is not None and d['unconnected_nets'] and cfg.get('diagnose', True):
         log('diagnosing %d unconnected nets' % len(d['unconnected_nets']))
@@ -996,6 +1043,8 @@ def run(cfg, a):
     log('done: %s  (%s)' % (final, short(d)))
     from .summary import finish_summary     # pin swaps, part moves, ours vs pre-existing: last, and atop report.md
     finish_summary(cfg, report, log)
+    if report['gate'] and not report['gate']['passed'] and report['gate']['exit_code']:
+        sys.exit(report['gate']['exit_code'])
 
 
 def diagnose_cmd(cfg, a):
@@ -1075,6 +1124,21 @@ def report_md(rep):
                   st['nets_changed'], b['segments'], f['segments'], b['shorter_than_0.1mm'], f['shorter_than_0.1mm'],
                   b['length_mm'], f['length_mm'], b['vias'], f['vias'],
                   '; put back by DRC: ' + ', '.join(sorted(n.split('/')[-1] for n in st['kept_back'])) if st['kept_back'] else '')]
+    st = rep.get('stubs')
+    if st:
+        L += ['', '## Track stubs', '', '%d stubs removed (tracks that ended in a pour or nowhere), %d ends extended to a pad '
+              'centre, %d short pieces removed, %d joints merged.' % (st['stubs'], st['snapped'], st['short'], st['merged'])]
+        L += ['- kept %s %s %s-%s: %s' % (x['net'], x['layer'], x['a'], x['b'], x['why']) for x in st['kept_list']]
+    g = rep.get('gate')
+    if g:
+        L += ['', '## DRC gate', '', 'Passed.' if g['passed'] else 'FAILED (exit code %d):' % g['exit_code']]
+        L += ['- ' + x for x in g['failures']]
+        if g['open'] and g['passed']:
+            L.append('Left open (fails the gate with drc_gate.unconnected): ' + '; '.join(g['open']))
+        if g.get('ignored'):
+            L.append('The project turns these KiCad checks off: %s. The gate ran them anyway (strict profile): %s.' % (
+                ', '.join(g['ignored']), ', '.join('%s %d' % (k, g.get('strict', {}).get(k, 0)) for k in g['ignored']
+                                                   if k in STRICT_NAMES) or 'none of them in the strict profile'))
     L += ['', '## KiCad DRC per round', '']
     for r in rep['rounds']:
         L.append('- `%s`: %s%s' % (os.path.basename(r['board']), short(r['drc']), ' (worse, discarded)' if r.get('discarded') else ''))

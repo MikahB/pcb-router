@@ -30,13 +30,38 @@ def unconnected(board, project, cli=KICAD_CLI):
     return None if r is None else r['unconnected']
 
 
-def drc(board, project, cli=KICAD_CLI):
-    """{'unconnected': [...], 'violations': {type: count}, 'items': [violation dicts]}"""
+STRICT = {'silk_edge_clearance': 'error', 'missing_courtyard': 'error', 'courtyards_overlap': 'error',
+          'track_dangling': 'error', 'via_dangling': 'error', 'silk_over_copper': 'warning', 'silk_overlap': 'warning',
+          'text_height': 'warning', 'text_thickness': 'warning', 'track_not_centered_on_via': 'warning',
+          'shorting_items': 'error', 'tracks_crossing': 'error', 'clearance': 'error', 'unconnected_items': 'error'}
+
+
+def severities(project):
+    """{check: severity} the project sets (board.design_settings.rule_severities of the .kicad_pro)"""
+    try:
+        return dict(json.load(open(project))['board']['design_settings']['rule_severities'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def ignored(project):
+    """the DRC checks the project turns off ('ignore')"""
+    return sorted(k for k, v in severities(project).items() if v == 'ignore')
+
+
+def drc(board, project, cli=KICAD_CLI, force=None):
+    """{'unconnected': [...], 'violations': {type: count}, 'items': [violation dicts]}. force: {check: severity}
+    set on the copy of the project first (STRICT: the checks a project may have turned off, back on)"""
     td = tempfile.mkdtemp(prefix='pcbroute-drc-')
     try:
         shutil.copy(board, os.path.join(td, 'b.kicad_pcb'))
         if project and os.path.exists(project):
             shutil.copy(project, os.path.join(td, 'b.kicad_pro'))
+            if force:
+                pj = json.load(open(project))
+                rs = pj.setdefault('board', {}).setdefault('design_settings', {}).setdefault('rule_severities', {})
+                rs.update(force)
+                json.dump(pj, open(os.path.join(td, 'b.kicad_pro'), 'w'), indent=2)
         # custom design rules: the ones written next to the board (neck-down), else the project's own
         for d in (os.path.splitext(board)[0] + '.kicad_dru', os.path.splitext(project or '')[0] + '.kicad_dru'):
             if os.path.exists(d):
