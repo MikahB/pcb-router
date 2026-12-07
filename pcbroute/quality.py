@@ -29,7 +29,7 @@ DIFF_PAIRS = {'pairs': 'auto', 'suffixes': None, 'gap_tol': 0.03, 'width_tol': 0
               'max_uncoupled': 3.0, 'step': 0.1, 'per_class': {}}
 GATE = {'fail_on': ['shorting_items', 'tracks_crossing', 'track_dangling', 'via_dangling', 'clearance',
                     'hole_clearance', 'copper_edge_clearance', 'hole_to_hole'], 'unconnected': False, 'exit_code': 3}
-DEFAULTS = {'silk': SILK, 'courtyard': COURTYARD, 'mating': MATING}
+DEFAULTS = {'silk': SILK, 'courtyard': COURTYARD, 'mating': MATING, 'widths': WIDTHS, 'diff_pairs': DIFF_PAIRS}
 
 KICAD_MODELS = ['/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels', '/usr/share/kicad/3dmodels',
                 '/usr/local/share/kicad/3dmodels', r'C:\Program Files\KiCad\share\kicad\3dmodels']
@@ -315,3 +315,189 @@ def check_mating(facts, C, out):
                       'extraction tool need %.1f mm clear of parts taller than %.1f mm' % (
                           f['ref'], h, src, d, c['ref'], c.get('value', ''), C['keepout'], C['max_height']),
                       (f['x'], f['y']), refs=[c['ref'], f['ref']])
+
+
+# --- track widths ---------------------------------------------------------------------------------------------------
+
+def _class_width(facts, cls, n, pair=False):
+    cw = (facts.get('class_widths') or {}).get(cls(n)) or {}
+    return cw.get('dp_width' if pair else 'track')
+
+
+def _necks(facts, C):
+    """per track: True for a neck-down candidate, a segment up to neck_len long with an end at (within neck_reach
+    of) a pad of its net"""
+    pads = {}
+    for p in facts['pads']:
+        if p['net']:
+            pads.setdefault(p['net'], []).append(p['bbox'])
+    r = C['neck_reach']
+    out = []
+    for t in facts['tracks']:
+        hit = False
+        if math.hypot(t['b'][0] - t['a'][0], t['b'][1] - t['a'][1]) > C['neck_len']:
+            out.append(False); continue
+        for b in pads.get(t['net'], []):
+            for x, y in (t['a'], t['b']):
+                if b[0] - r <= x <= b[2] + r and b[1] - r <= y <= b[3] + r:
+                    hit = True; break
+            if hit:
+                break
+        out.append(hit)
+    return out
+
+
+def check_widths(facts, C, P, cls, out, pair_nets=None):
+    from .layoutrules import Sel
+    skip = Sel(C.get('skip_classes') or [], C.get('skip_nets') or [])
+    if pair_nets is None:
+        pair_nets = {n for pr in _pairs(facts, P) for n in pr} if P else set()
+    neck = _necks(facts, C)
+    per = {}
+    for i, t in enumerate(facts['tracks']):
+        if not t['net'] or t['net'].startswith('unconnected-') or skip(t['net'], cls(t['net'])):
+            continue
+        e = per.setdefault(t['net'], {'w': {}, 'neck': {}})
+        ln = math.hypot(t['b'][0] - t['a'][0], t['b'][1] - t['a'][1])
+        w = round(t['w'] / C['tol']) * C['tol'] if C['tol'] else t['w']
+        e['neck' if neck[i] else 'w'].setdefault(round(w, 4), [0.0, t['a']])[0] += ln
+    res = out.setdefault('widths', [])
+    for n, e in sorted(per.items()):
+        want = _class_width(facts, cls, n, n in pair_nets)
+        main = dict(e['w'])
+        # a neck segment as wide as the net's own widths is ordinary track; a narrower one is a neck-down
+        for w, v in e['neck'].items():
+            if w not in main and not (want and w < want - C['tol'] / 2) and not any(w < m for m in main):
+                main[w] = v
+        if not main:
+            continue
+        ws = sorted(main, key=lambda w: -main[w][0])
+        rec = {'net': n, 'class': cls(n), 'class_width': want, 'widths': {str(w): round(main[w][0], 2) for w in ws}}
+        res.append(rec)
+        if len(ws) - 1 > C['max_changes']:
+            _flag(out, 'widths', 'warning', '%s (class %s): %d track widths (%s mm) besides neck-downs at pads; one per '
+                  'class is the rule (%s mm)' % (_short(n), cls(n), len(ws), ', '.join('%g' % w for w in ws),
+                                                 '%g' % want if want else '?'), main[ws[1]][1], net=n)
+        elif want and abs(ws[0] - want) > C['tol'] / 2 + 1e-9:
+            _flag(out, 'widths', 'warning', '%s (class %s): its tracks are %g mm, the class says %g mm' % (
+                _short(n), cls(n), ws[0], want), main[ws[0]][1], net=n)
+
+
+# --- differential pairs ---------------------------------------------------------------------------------------------
+
+def _pairs(facts, P):
+    from .pairs import find_pairs
+    nets = sorted({t['net'] for t in facts['tracks'] if t['net']})
+    spec = P.get('pairs', 'auto')
+    out = find_pairs(nets, 'auto', P.get('suffixes')) if spec == 'auto' else []
+    if isinstance(spec, list):
+        out += find_pairs(nets, spec)
+    elif isinstance(spec, dict):            # {'auto': true, 'list': [[P, N] ...]}
+        out += (find_pairs(nets, 'auto', P.get('suffixes')) if spec.get('auto', True) else []) + find_pairs(nets, spec.get('list', []))
+    seen, res = set(), []
+    for pr in out:
+        if pr not in seen:
+            seen.add(pr); res.append(pr)
+    return res
+
+
+def _seg_dist(px, py, segs):
+    """distance from each point to the nearest of segs (k, 4) -> (n,), and that segment's width index"""
+    if not len(segs):
+        return np.full(len(px), np.inf), np.zeros(len(px), int)
+    ax, ay, bx, by = segs[:, 0], segs[:, 1], segs[:, 2], segs[:, 3]
+    dx, dy = bx - ax, by - ay
+    L2 = np.where(dx * dx + dy * dy == 0, 1e-12, dx * dx + dy * dy)
+    u = np.clip(((px[:, None] - ax) * dx + (py[:, None] - ay) * dy) / L2, 0, 1)
+    d = np.hypot(px[:, None] - ax - u * dx, py[:, None] - ay - u * dy)
+    k = d.argmin(1)
+    return d[np.arange(len(px)), k], k
+
+
+def _coupled(mine, other, gap, tol, step):
+    """(length, coupled length, first uncoupled point, [edge gaps]) of the tracks `mine` against `other` (same layer)"""
+    tot = cpl = 0.0; at = None; gaps = []
+    for t in mine:
+        segs = [o for o in other if o['layer'] == t['layer']]
+        S = np.array([o['a'] + o['b'] for o in segs], float).reshape(-1, 4)
+        W = np.array([o['w'] for o in segs], float)
+        (ax, ay), (bx, by) = t['a'], t['b']
+        ln = math.hypot(bx - ax, by - ay)
+        if ln == 0:
+            continue
+        k = max(1, int(math.ceil(ln / step)))
+        u = (np.arange(k) + 0.5) / k
+        x, y = ax + (bx - ax) * u, ay + (by - ay) * u
+        d, j = _seg_dist(x, y, S)
+        edge = d - t['w'] / 2 - (W[j] / 2 if len(W) else 0)
+        ok = np.abs(edge - gap) <= tol
+        gaps += [float(e) for e in edge if e < 3 * gap]
+        tot += ln; cpl += ln * float(ok.mean())
+        if at is None and not ok.all():
+            i = int(np.nonzero(~ok)[0][0]); at = (float(x[i]), float(y[i]))
+    return tot, cpl, at, gaps
+
+
+def check_pairs(facts, P, cls, out):
+    res = out.setdefault('diff_pairs', [])
+    by = {}
+    for t in facts['tracks']:
+        by.setdefault(t['net'], []).append(t)
+    for p, n in _pairs(facts, P):
+        C = dict(P, **(P.get('per_class') or {}).get(cls(p), {}))
+        cw = (facts.get('class_widths') or {}).get(cls(p)) or {}
+        gap = C.get('gap') or cw.get('dp_gap'); w = C.get('width') or cw.get('dp_width')
+        tp, tn = by.get(p, []), by.get(n, [])
+        if not tp or not tn:
+            continue
+        lp, cp, ap, gp = _coupled(tp, tn, gap, C['gap_tol'], C['step'])
+        ln, cn, an, gn = _coupled(tn, tp, gap, C['gap_tol'], C['step'])
+        unc = max(lp - cp, ln - cn)
+        mg = round(float(np.median(gp + gn)), 3) if gp + gn else None
+        rec = {'p': p, 'n': n, 'class': cls(p), 'len_p': round(lp, 3), 'len_n': round(ln, 3), 'skew': round(abs(lp - ln), 3),
+               'uncoupled': round(unc, 2), 'gap': gap, 'width': w, 'measured_gap': mg}
+        res.append(rec)
+        name = '%s/%s (class %s)' % (_short(p), _short(n), cls(p))
+        if abs(lp - ln) > C['length_tol']:
+            _flag(out, 'diff_pairs', 'error', '%s: lengths %.2f and %.2f mm differ by %.2f mm, the tolerance is %.2f mm' % (
+                name, lp, ln, abs(lp - ln), C['length_tol']), tp[0]['a'], nets=[p, n])
+        if unc > C['max_uncoupled']:
+            _flag(out, 'diff_pairs', 'warning', '%s: %.1f mm not coupled at the %.3f mm gap (+-%.3f; %s), the limit is %.1f mm' % (
+                name, unc, gap, C['gap_tol'], 'mostly %.3f mm apart' % mg if mg is not None else 'never side by side',
+                C['max_uncoupled']), ap or an, nets=[p, n])
+        if w:
+            neck = _necks({'pads': facts['pads'], 'tracks': tp + tn}, dict(WIDTHS))
+            bad = sorted({t['w'] for t, k in zip(tp + tn, neck) if not k and abs(t['w'] - w) > C['width_tol']})
+            if bad:
+                rec['bad_widths'] = bad
+                _flag(out, 'diff_pairs', 'warning', '%s: track widths %s mm away from the pads, the pair width is %g mm' % (
+                    name, ', '.join('%g' % x for x in bad), w), tp[0]['a'], nets=[p, n])
+
+
+# --- the DRC gate after routing -------------------------------------------------------------------------------------
+
+def gate(d, cfg=None):
+    """the routed board's KiCad DRC (drc_summary with added) against the gate (route.json "drc_gate"):
+    {'passed', 'failures': [text], 'open': [text], 'exit_code'}. Fails on violations of fail_on that our copper
+    caused. What is left open (unconnected items that are not zone-to-zone, the dangling ends of partial routes
+    kept on purpose) is listed in 'open', and fails the gate too when drc_gate.unconnected is true. None when the
+    gate is off (drc_gate: false)"""
+    G = (cfg or {}).get('drc_gate', {})
+    if G is False:
+        return None
+    G = dict(GATE, **(G if isinstance(G, dict) else {}))
+    if d is None:
+        return {'passed': False, 'failures': ['KiCad DRC did not run'], 'open': [], 'exit_code': G['exit_code']}
+    fails, opn = [], []
+    ours = d.get('ours', d.get('violations', {}))
+    for k in G['fail_on']:
+        if ours.get(k):
+            fails.append('%d %s from our copper' % (ours[k], k))
+    if d.get('open_ends'):
+        opn.append('%d dangling ends of partial routes' % d['open_ends'])
+    if d.get('unconnected_real'):
+        nets = d.get('unconnected_nets', [])
+        opn.append('%d unconnected (%s)' % (d['unconnected_real'], ', '.join(_short(n) for n in nets[:8]) + (' ...' if len(nets) > 8 else '')))
+    if G['unconnected']:
+        fails += opn
+    return {'passed': not fails, 'failures': fails, 'open': opn, 'exit_code': G['exit_code']}

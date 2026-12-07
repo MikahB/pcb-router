@@ -123,3 +123,85 @@ def test_model_rotation_and_paths(tmp_path):
     box = tmp_path / 'box.wrl'
     box.write_text('#VRML V2.0 utf8\nTransform { translation 0 0 0.6339 children Shape { geometry Box { size 1.5 1.5 1.2677 } } }\n')
     assert Q.model_height({'file': str(box)}) == pytest.approx(3.22, abs=0.01)     # Box primitives (0.1 inch units)
+
+
+# --- widths ----------------------------------------------------------------------------------------------------------
+
+def test_one_width_per_net_except_neck_downs():
+    f = facts(netclass={'A': 'PWR', 'B': 'PWR', 'C': 'PWR'}, class_widths={'PWR': {'track': 0.3, 'dp_width': 0.3, 'dp_gap': 0.2}})
+    f['pads'] = [pad('U1', '1', 'A', 1, 5), pad('U1', '2', 'B', 1, 7), pad('U1', '3', 'C', 1, 3)]
+    f['tracks'] = [trk('A', 'F.Cu', (1, 5), (1.4, 5), w=0.15), trk('A', 'F.Cu', (1.4, 5), (10, 5), w=0.3),   # neck at the pad: fine
+                   trk('B', 'F.Cu', (1, 7), (7, 7), w=0.3), trk('B', 'F.Cu', (7, 7), (10, 7), w=0.5),       # two widths
+                   trk('C', 'F.Cu', (1, 3), (10, 3), w=0.2)]                                                 # not the class's
+    res = run(f, widths={})
+    t = {x['net']: x['text'] for x in only(res, 'widths')}
+    assert set(t) == {'B', 'C'}
+    assert '2 track widths' in t['B'] and 'class says 0.3' in t['C']
+    assert not run(f, widths={'max_changes': 1, 'skip_nets': ['^C$']})['flags']
+
+
+# --- diff pairs ------------------------------------------------------------------------------------------------------
+
+def pair_facts(gap_mid=0.2, extra_n=0.0):
+    f = facts(netclass={'D_P': 'USB', 'D_N': 'USB'}, class_widths={'USB': {'track': 0.1, 'dp_width': 0.2, 'dp_gap': 0.2}})
+    y_p, y_n = 5.0, 5.4                                 # 0.4 centre to centre: 0.2 edge gap at 0.2 wide
+    f['tracks'] = [trk('D_P', 'F.Cu', (2, y_p), (12, y_p), w=0.2),
+                   trk('D_N', 'F.Cu', (2, y_n), (6, y_n), w=0.2),
+                   trk('D_N', 'F.Cu', (6, y_n), (6, y_p + 0.2 + gap_mid), w=0.2),
+                   trk('D_N', 'F.Cu', (6, y_p + 0.2 + gap_mid), (9, y_p + 0.2 + gap_mid), w=0.2),
+                   trk('D_N', 'F.Cu', (9, y_p + 0.2 + gap_mid), (9, y_n), w=0.2),
+                   trk('D_N', 'F.Cu', (9, y_n), (12 + extra_n, y_n), w=0.2)]
+    return f
+
+
+def test_diff_pair_coupled_and_matched():
+    res = run(pair_facts(), diff_pairs={})
+    assert not only(res, 'diff_pairs')
+    r = res['diff_pairs'][0]
+    assert (r['p'], r['n']) == ('D_P', 'D_N') and r['skew'] < 0.01 and r['uncoupled'] < 0.3 and r['measured_gap'] == pytest.approx(0.2)
+
+
+def test_diff_pair_spacing_not_held_and_skew():
+    res = run(pair_facts(gap_mid=0.6, extra_n=1.0), diff_pairs={'max_uncoupled': 2.0, 'length_tol': 0.5})
+    t = [x['text'] for x in only(res, 'diff_pairs')]
+    assert any('not coupled' in x for x in t)            # 3 mm at a 0.6 mm gap, plus the jogs
+    assert any('differ by' in x for x in t)              # N is 1.8 mm longer (the jog and the extra 1 mm)
+    res = run(pair_facts(gap_mid=0.6), diff_pairs={'max_uncoupled': 5.0, 'length_tol': 1.0})
+    assert not only(res, 'diff_pairs')
+
+
+def test_diff_pair_width():
+    f = pair_facts()
+    f['tracks'][0]['w'] = 0.15
+    assert any('pair width' in x['text'] for x in only(run(f, diff_pairs={}), 'diff_pairs'))
+
+
+def test_diff_pairs_listed_by_hand():
+    f = pair_facts()
+    for t in f['tracks']:
+        t['net'] = {'D_P': 'TXP', 'D_N': 'TXN'}[t['net']]
+    f['netclass'] = {'TXP': 'USB', 'TXN': 'USB'}
+    assert not run(f, diff_pairs={})['diff_pairs']
+    assert run(f, diff_pairs={'pairs': [['TXP', 'TXN']]})['diff_pairs'][0]['p'] == 'TXP'
+
+
+# --- the DRC gate ----------------------------------------------------------------------------------------------------
+
+def test_drc_gate():
+    d = {'violations': {'clearance': 2, 'silk_overlap': 5}, 'ours': {'shorting_items': 1}, 'pre': {'clearance': 2},
+         'open_ends': 2, 'unconnected_real': 3, 'unconnected_nets': ['/a/X', 'Y']}
+    g = Q.gate(d)
+    assert not g['passed'] and g['failures'] == ['1 shorting_items from our copper'] and g['exit_code'] == 3
+    assert any('unconnected (X, Y)' in x for x in g['open'])
+    clean = dict(d, ours={})
+    assert Q.gate(clean)['passed']
+    assert not Q.gate(clean, {'drc_gate': {'unconnected': True}})['passed']
+    assert Q.gate(d, {'drc_gate': False}) is None
+    assert not Q.gate(None)['passed']
+
+
+def test_report_lines_mention_the_new_checks():
+    f = facts(footprints=[fp('C1', 5, 5), fp('C2', 5.8, 5)])
+    f['silk'] = [text('U9', 'U9', 19.8, 5)]
+    L = '\n'.join(LR.report_lines(run(f, silk={}, courtyard={})))
+    assert 'Courtyards: 1 overlap' in L and 'Silkscreen: 1 texts, 1 off the board edge' in L

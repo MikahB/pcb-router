@@ -979,6 +979,13 @@ def run(cfg, a):
     except Exception as e:
         log('warning: could not refill the zones of %s (%s): refill them in KiCad (B) before plotting' % (final, e))
     report['final'] = final
+    from .quality import gate
+    report['gate'] = gate(d, cfg)
+    if report['gate']:
+        g = report['gate']
+        log('DRC gate %s%s%s' % ('passed' if g['passed'] else 'FAILED: ' + '; '.join(g['failures']),
+                                 '; open: ' + '; '.join(g['open']) if g['open'] and g['passed'] else '',
+                                 '' if g['passed'] else ' (exit code %d; drc_gate in route.json)' % g['exit_code']))
     report['diagnosis'] = []
     if d is not None and d['unconnected_nets'] and cfg.get('diagnose', True):
         log('diagnosing %d unconnected nets' % len(d['unconnected_nets']))
@@ -999,6 +1006,8 @@ def run(cfg, a):
     log('done: %s  (%s)' % (final, short(d)))
     from .summary import finish_summary     # pin swaps, part moves, ours vs pre-existing: last, and atop report.md
     finish_summary(cfg, report, log)
+    if report['gate'] and not report['gate']['passed'] and report['gate']['exit_code']:
+        sys.exit(report['gate']['exit_code'])
 
 
 def diagnose_cmd(cfg, a):
@@ -1078,6 +1087,12 @@ def report_md(rep):
                   st['nets_changed'], b['segments'], f['segments'], b['shorter_than_0.1mm'], f['shorter_than_0.1mm'],
                   b['length_mm'], f['length_mm'], b['vias'], f['vias'],
                   '; put back by DRC: ' + ', '.join(sorted(n.split('/')[-1] for n in st['kept_back'])) if st['kept_back'] else '')]
+    g = rep.get('gate')
+    if g:
+        L += ['', '## DRC gate', '', 'Passed.' if g['passed'] else 'FAILED (exit code %d):' % g['exit_code']]
+        L += ['- ' + x for x in g['failures']]
+        if g['open'] and g['passed']:
+            L.append('Left open (fails the gate with drc_gate.unconnected): ' + '; '.join(g['open']))
     L += ['', '## KiCad DRC per round', '']
     for r in rep['rounds']:
         L.append('- `%s`: %s%s' % (os.path.basename(r['board']), short(r['drc']), ' (worse, discarded)' if r.get('discarded') else ''))
