@@ -34,6 +34,11 @@ schematic, notes):
   nets to other pins of the bank. That changes the FPGA pinout. Confirm per group, list pins that must
   stay in `fixed` (configuration, clocks with a fixed source, pins wired elsewhere), and clock nets only
   on clock-capable pins (`allow`). If the user doesn't want swaps, remove `flexible`.
+  With an XDC and the FPGA vendor's package file (AMD/Xilinx `<device><package>pkg.txt`; ask the user for
+  it, or fetch it from AMD's package files page), call `fpga_swap_groups` (with the board, `write_to` the
+  route.json) instead of writing the groups: it fixes clock inputs, transceiver, configuration and VREF
+  pins and differential pairs, and gives a reason for each. Show the user the fixed pins and ask which
+  other nets are timing-critical (`critical`).
 - **Layers.** Which inner layers carry signals (never the planes) and which the bus prefers.
 - **Parts that may move.** Small passives are nudged up to `move_max` (1.5 mm) when they block a net.
   Turning parts is off unless the user sets `"rotate": true`.
@@ -93,7 +98,8 @@ When two runs in a row leave the same nets for the same reasons, settings are ex
   with KiCad's DRC. Ask before including locked tracks the user placed (`locked`).
 - When the user wants the routed copy in their project: `sync` (ask first: it changes their project; KiCad
   closed). Run it with `dry_run` first and show the report: pin swaps, part changes, net class conflicts (the
-  user's values are kept unless they choose `routed`). Afterwards relay its to-do: the FPGA tool's pin check,
+  user's values are kept unless they choose `routed`). Pass `xdc` and, when you have it, `pinout` (the package
+  file): the new constraints are checked against the package before anything is written. Afterwards relay its to-do: the FPGA tool's pin check,
   the gateware, the BOM. It fails when a check got worse than before: read the report's new problems.
 - After any placement change (`move_part`, `swap_footprint`, `moves`): run `decap_check`, and put every
   decoupling cap that moved away from its power pin back before routing on.

@@ -137,7 +137,8 @@ add `"env": {"KICAD_PYTHON": "...", "KICAD_CLI": "..."}`.
 | `layout_check` | the layout rules of an RF / mixed-signal board: keep-out regions per net class, reference planes of single-ended fast nets, RF via fences, TX/RX spacing, solid RF ground pads, silkscreen, courtyards, U.FL mating clearance, track widths, diff pairs (read-only; also in each run's report) |
 | `rip_drc`, `move_part`, `swap_footprint`, `swap_pin`, `add_via`, `add_track` | board changes between runs, each written to a new file (never the input, never a board KiCad has open) and logged in `board-changes.jsonl` |
 | `straighten` | fewer, straighter tracks on a routed board: 0/45/90 degree pieces between pads, vias and branches, checked with KiCad's DRC (also `finish.straighten` in a run) |
-| `sync` | carry the routed copy into the KiCad project: board and rules, pin swaps into the schematic and the XDC, part fields, net names; checked against the project as it was (backs up first; refused while KiCad has it open) |
+| `sync` | carry the routed copy into the KiCad project: board and rules, pin swaps into the schematic and the XDC, part fields, net names; checked against the project as it was (backs up first; refused while KiCad has it open; with `pinout`, the new XDC is checked against the FPGA package first) |
+| `fpga_pinout`, `fpga_swap_groups`, `fpga_pin_check` | read the FPGA vendor's package file (AMD/Xilinx `pkg.txt`); write the pin-swap groups from it, the XDC and the board, with a reason for every pin; check constraints after the swaps (banks, VCCO, clocks, pairs, configuration pins) |
 
 The config reference, the troubleshooting playbook and the JSON schema are MCP resources too.
 
@@ -146,7 +147,9 @@ The config reference, the troubleshooting playbook and the JSON schema are MCP r
 ```
 pcb-router detect board.kicad_pcb                # BGAs, buses, I/O banks (--json facts.json for all of it)
 pcb-router plan board.kicad_pcb -o route.json    # starter config; plane layers are left out of the signal layers
-#   edit route.json: which pins are flexible, which stay fixed, clock rules, bus layers
+pcb-router fpga-groups --pinout xc7a35tcsg325pkg.txt --xdc pins.xdc --board board.kicad_pcb --write route.json
+#                                                 # FPGA pin-swap groups from the package file and the XDC
+#   edit route.json: bus layers, anything fpga-groups reports you should decide
 pcb-router check route.json                      # config against the board
 pcb-router explain route.json                    # what it will do
 pcb-router run route.json --jobs 12              # route, apply, KiCad DRC, finish, report
@@ -159,6 +162,7 @@ pcb-router drc-gate board.kicad_pcb                                  # KiCad DRC
 pcb-router stubs board.kicad_pcb tidy.kicad_pcb                      # track stubs into pours, ends to pad centres
 pcb-router silk board.kicad_pcb silk.kicad_pcb --config route.json   # reference texts clear of pads and silk
 pcb-router fence board.kicad_pcb fenced.kicad_pcb --config route.json   # ground via fences along RF tracks
+pcb-router fpga-check --pinout xc7a35tcsg325pkg.txt --xdc pins.xdc --before pins-old.xdc   # the swaps, before Vivado
 ```
 
 The board-change helpers are commands too: `viaspot`, `near`, `decap-check`, `layout-check`, `fence`, `rip-drc`, `move-part`,
@@ -182,6 +186,18 @@ That routes the U1–U2 bus on In2/In5 without pin swaps, fans out every BGA, pu
 their planes, and finishes the rest. Pin swaps need a `parts.U1.flexible` group; see
 [config.md](https://github.com/embeddedci-com/pcb-router/blob/main/pcbroute/docs/config.md).
 
+### FPGA pins from the constraints file
+
+The swap groups don't have to be written by hand. `pcb-router fpga-groups` reads the FPGA vendor's package
+pinout file (AMD/Xilinx `<device><package>pkg.txt`, from AMD's package files page; Intel and Lattice are
+planned), your XDC and the board, and writes one flexible group per I/O bank and I/O standard. It keeps
+fixed: clock inputs on clock-capable pins, transceiver and reference-clock pins, the configuration pins
+of your `CONFIG_MODE` (SPI flash, EMCCLK, PUDC_B), VREF pins a bank needs, differential pairs, and
+whatever you name with `--critical`. Every port gets its reason (`--report groups.md`), so you or your
+agent can review them before a run. After routing, `pcb-router sync --xdc pins.xdc --pinout pkg.txt`
+moves the PACKAGE_PINs and checks the result against the package (same bank, one VCCO per bank, clocks on
+clock-capable pins, pairs intact) before writing anything; Vivado's pin check stays the final word.
+
 To try it first on a board that is not yours: [`examples/fpga-adc/`](https://github.com/embeddedci-com/pcb-router/blob/main/examples/fpga-adc/) has a
 generated FPGA + converter board and its `route.json` (`cd examples/fpga-adc && pcb-router run route.json`).
 
@@ -190,7 +206,8 @@ generated FPGA + converter board and its `route.json` (`cd examples/fpga-adc && 
 In a session opened in the folder with the board:
 
 > Detect what `boards/foo.kicad_pcb` needs and write me a starter route.json. The FPGA constraints are in
-> `fpga/pins.xdc`: pins with a clock or configuration function stay fixed, clock nets only on clock-capable pins.
+> `fpga/pins.xdc` and the package file in `fpga/xc7a35tcsg325pkg.txt`: make the swap groups from them and show
+> me which pins stay fixed and why. `DDR_CLK` and `ADC_FRAME` are timing-critical.
 
 > Check the config and explain the stages before you run anything.
 
@@ -204,7 +221,7 @@ In a session opened in the folder with the board:
 
 > Check that every decoupling cap is still next to the power pin it serves.
 
-> Show me the pin swaps the run made, and carry them into `fpga/pins.xdc`.
+> Show me the pin swaps the run made, carry them into `fpga/pins.xdc`, and check them against the package file.
 
 > Straighten the routed copy, then do a dry run of syncing it into my KiCad project in `~/kicad/foo` and show me the report.
 
@@ -274,9 +291,9 @@ those, write the config, run the router and read the report back. The loop:
 Prompts for an agent that runs the CLI itself (in a session opened in the folder with the board):
 
 > Set up a pcb-router config for `board.kicad_pcb`. Run `pcb-router detect --json` and `plan` first,
-> read `pcb-router docs config`, then fill in the flexible pins from `fpga.xdc`: pins with a clock or a
-> configuration function stay `fixed`, clock nets only on MRCC/SRCC pins. Run `pcb-router check`
-> until it is clean and show me `pcb-router explain`.
+> read `pcb-router docs config`, then make the flexible pins with `pcb-router fpga-groups --pinout
+> xc7a35tcsg325pkg.txt --xdc fpga.xdc --board board.kicad_pcb --write route.json` and show me what it
+> fixed and why. Run `pcb-router check` until it is clean and show me `pcb-router explain`.
 
 > Route it: `pcb-router run route.json --jobs 12`. When it is done, summarise report.md: what each
 > stage did, the KiCad DRC counts, and what is still unconnected.

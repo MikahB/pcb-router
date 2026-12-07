@@ -32,6 +32,8 @@ def add_parsers(sub):
     s.add_argument('--root', action='append', default=[],
                    help='only boards and configs under this folder (repeatable); default: anywhere')
     add_edit_parsers(sub)
+    from .fpga import cli as fpga_cli         # fpga-pins, fpga-groups, fpga-check
+    fpga_cli.add_parsers(sub)
 
 
 EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'dfm', 'drc-gate', 'stubs', 'silk', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
@@ -142,6 +144,8 @@ def add_edit_parsers(sub):
     s.add_argument('project', help='the KiCad project folder (or its .kicad_pro); KiCad must not have it open')
     s.add_argument('--xdc', help='pin constraints (.xdc) to update with the moved pins')
     s.add_argument('--xdc-ref', help='the part the constraints are for (default: the part with the most moved pins)')
+    s.add_argument('--pinout', help='the FPGA package file (e.g. xc7a35tcsg325pkg.txt): check the new constraints against it '
+                                    '(banks, VCCO, clocks, pairs, configuration pins); nothing is written when it fails')
     s.add_argument('--netclasses', choices=('keep', 'routed'), default='keep',
                    help='keep: the project\'s net classes (the routing project\'s new classes added); routed: take the routing project\'s')
     s.add_argument('--lib', help='the project footprint library for parts from libraries the project does not know (default: the project name)')
@@ -354,7 +358,7 @@ def dispatch_edit(a):
                              locked=a.locked, log=lambda *x: print(*x, file=sys.stderr))
         elif a.cmd == 'sync':
             from .sync import sync
-            r = sync(a.routed, a.project, xdc=a.xdc, xdc_ref=a.xdc_ref, netclasses=a.netclasses, lib=a.lib,
+            r = sync(a.routed, a.project, xdc=a.xdc, xdc_ref=a.xdc_ref, pinout=a.pinout, netclasses=a.netclasses, lib=a.lib,
                      dry_run=a.dry_run, validate=not a.no_check, cfg=cfg, log=lambda *x: print(*x, file=sys.stderr))
         else:
             r = E.add_track(a.board, a.out, a.net, a.layer, a.points, width=a.width, cfg=cfg)
@@ -369,6 +373,9 @@ def dispatch_edit(a):
 
 def dispatch(a):
     """True when a is one of these subcommands (and it ran)"""
+    from .fpga import cli as fpga_cli
+    if fpga_cli.dispatch(a):
+        return True
     if a.cmd == 'docs':
         if not a.name:
             for k in sorted(DOCS):

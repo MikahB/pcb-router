@@ -48,7 +48,7 @@ Issues = "https://github.com/embeddedci-com/pcb-router/issues"
 
 [tool.setuptools]
 # the data folders are listed as (namespace) packages so setuptools ships them without warnings
-packages = ["pcbroute", "pcbroute.docs", "pcbroute.library", "pcbroute.schema"]
+packages = ["pcbroute", "pcbroute.fpga", "pcbroute.docs", "pcbroute.library", "pcbroute.schema"]
 
 [tool.setuptools.package-data]
 "pcbroute.docs" = ["*.md"]

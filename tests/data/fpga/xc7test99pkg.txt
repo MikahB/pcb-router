@@ -1,0 +1,47 @@
+Device/Package xc7test99 1/1/2026 00:00:00
+
+Pin  Pin Name                      Memory Byte Group  Bank  VCCAUX Group  Super Logic Region  I/O Type  No-Connect
+A1   GND                           NA                 NA    NA            NA                  NA        NA
+A2   VCCINT                        NA                 NA    NA            NA                  NA        NA
+B1   VCCO_34                       NA                 34    NA            NA                  NA        NA
+F12  DONE_0                        NA                 0     NA            NA                  CONFIG    NA
+E8   CCLK_0                        NA                 0     NA            NA                  CONFIG    NA
+L9   VN_0                          NA                 0     NA            NA                  CONFIG    NA
+P4   IO_L12P_T1_MRCC_34            1                  34    0             NA                  HR        NA
+P3   IO_L12N_T1_MRCC_34            1                  34    0             NA                  HR        NA
+N3   IO_L11P_T1_SRCC_34            1                  34    0             NA                  HR        NA
+N2   IO_L11N_T1_SRCC_34            1                  34    0             NA                  HR        NA
+M4   IO_L10P_T1_34                 1                  34    0             NA                  HR        NA
+N4   IO_L10N_T1_34                 1                  34    0             NA                  HR        NA
+M5   IO_L6N_T0_VREF_34             0                  34    0             NA                  HR        NA
+L5   IO_L6P_T0_34                  0                  34    0             NA                  HR        NA
+K6   IO_L1P_T0_34                  0                  34    0             NA                  HR        NA
+K5   IO_L1N_T0_34                  0                  34    0             NA                  HR        NA
+U2   IO_L15P_T2_DQS_34             2                  34    0             NA                  HR        NA
+U1   IO_L15N_T2_DQS_34             2                  34    0             NA                  HR        NA
+J4   IO_0_34                       NA                 34    0             NA                  HR        NA
+K16  IO_L1P_T0_D00_MOSI_14         0                  14    0             NA                  HR        NA
+L17  IO_L1N_T0_D01_DIN_14          0                  14    0             NA                  HR        NA
+J15  IO_L2P_T0_D02_14              0                  14    0             NA                  HR        NA
+J16  IO_L2N_T0_D03_14              0                  14    0             NA                  HR        NA
+L15  IO_L6P_T0_FCS_B_14            0                  14    0             NA                  HR        NA
+J18  IO_L3P_T0_DQS_PUDC_B_14       0                  14    0             NA                  HR        NA
+K18  IO_L3N_T0_DQS_EMCCLK_14       0                  14    0             NA                  HR        NA
+P14  IO_L12P_T1_MRCC_14            1                  14    0             NA                  HR        NA
+P15  IO_L12N_T1_MRCC_14            1                  14    0             NA                  HR        NA
+U9   IO_L24P_T3_A01_D17_14         3                  14    0             NA                  HR        NA
+V9   IO_L24N_T3_A00_D16_14         3                  14    0             NA                  HR        NA
+T13  IO_L19N_T3_A09_D25_VREF_14    3                  14    0             NA                  HR        NA
+T12  IO_L19P_T3_A10_D26_14         3                  14    0             NA                  HR        NA
+AA1  IO_L1P_T0_33                  0                  33    0             NA                  HP        NA
+AA2  IO_L1N_T0_33                  0                  33    0             NA                  HP        NA
+AB1  IO_L2P_T0_33                  0                  33    0             NA                  HP        NA
+AB2  IO_L2N_T0_33                  0                  33    0             NA                  HP        NA
+AC1  IO_L3P_T0_VREF_33             0                  33    0             NA                  HP        NA
+D6   MGTREFCLK0P_216               NA                 216   NA            NA                  GTP       NA
+D5   MGTREFCLK0N_216               NA                 216   NA            NA                  GTP       NA
+B2   MGTPTXP3_216                  NA                 216   NA            NA                  GTP       NA
+E1   MGTAVTT                       NA                 NA    NA            NA                  NA        NA
+C1   MGTPTXN3_216                  NA                 216   NA            NA                  GTP       NA
+
+Total Number of Pins, 42

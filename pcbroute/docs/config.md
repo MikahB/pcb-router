@@ -240,6 +240,51 @@ What the router doesn't know, and you do:
 - **Clocks.** Use `fixed` or `allow`.
 - **Pins the configuration or other boards depend on.** Mark them `fixed`.
 
+### flexible pins from the XDC and the package file
+
+`pcb-router fpga-groups` writes these groups for you from the FPGA vendor's package pinout file, your
+constraints file and the board (MCP: `fpga_swap_groups`):
+
+```
+pcb-router fpga-groups --pinout xc7a35tcsg325pkg.txt --xdc pins.xdc --board board.kicad_pcb \
+    [--critical 'ADC_FRAME|DDR_'] [--report groups.md] [--write route.json]
+```
+
+- **Package file:** AMD/Xilinx `<device><package>pkg.txt` (7-series and UltraScale, from AMD's package
+  files page). `pcb-router fpga-pins <file>` shows what it read: per ball the bank, I/O type (HR/HP),
+  differential pair, clock-capable class (MRCC/SRCC), VREF, DQS and configuration roles. Intel pin-out
+  and Lattice pinout files are not read yet; write those groups as above.
+- **XDC:** `PACKAGE_PIN` (or `LOC`), `IOSTANDARD`, `-dict {...}`, `get_ports` with bus indexes, braces and
+  wildcards, `create_clock`, `CONFIG_MODE` and the other `[current_design]` properties, `INTERNAL_VREF`
+  per bank. DRIVE, SLEW and the like are kept as information. Tcl variables, loops and procs are not
+  evaluated (listed as lines not evaluated).
+- **Board:** optional but recommended (no KiCad needed): the groups then name the board's nets, see which
+  pins are free, and a pin with a net the XDC doesn't name keeps it. Without it the nets are `(^|/)PORT$`.
+
+What it decides, per port, with the reason in the output (`--report` writes them as a table):
+
+| | |
+|---|---|
+| one group per bank and I/O standard | named `bank34`; when a bank holds two standards, `bank34_SSTL15` and `bank34_LVCMOS15` with `spares: false` (each only swaps among its own pins). Standards of different VCCO in one bank, or a standard the bank type can't do (LVCMOS33 on HP, LVDS on HR), are errors |
+| clock inputs | `create_clock` ports, and ports named like a clock (`CLK`, `CLOCK` ...) on a clock-capable pin, are `fixed`; `--clocks allow` lets them move to another clock-capable pin of the same class (`allow`). A port named like a clock on a plain pin is taken as data, with a note |
+| transceivers | GT lane and reference-clock pins: fixed, never in a group |
+| configuration | the dual-purpose pins of the XDC's `CONFIG_MODE` (SPI x4: D00-D03, FCS_B; BPI: address and data; SelectMAP ...), EMCCLK when `EXTMASTERCCLK_EN` is set, and PUDC_B: fixed when a port is on them, kept free (`fixed`, no net) when not. Without `CONFIG_MODE` the SPI x4 pins are kept as a precaution |
+| VREF | a bank with an SSTL/HSTL/HSUL standard and no `INTERNAL_VREF` keeps its VREF pins free; a port on one is an error |
+| differential pairs | `_P`/`_N` ports, or a differential standard: both pins fixed (the router swaps single pins). `--pairs move` instead allows P nets only on P pins and N on N; check the result with `fpga-check` |
+| `--critical REGEX` | ports or nets that must stay (timing-critical, a fixed placement elsewhere) |
+
+`--write route.json` merges the groups into `parts.<ref>.flexible`: a group of the same name keeps its
+`escape` settings, its `bus:<name>` entries and its `fixed` pins (a pin you fixed for a routing reason, say a
+net that must leave the BGA on one side, stays fixed; `--replace-fixed` drops those), groups it doesn't make
+stay as they are, and every change is printed. Nothing is written when there are errors.
+
+After the run, `pcb-router sync ... --xdc pins.xdc --pinout pkg.txt` moves the PACKAGE_PINs and checks the
+new constraints against the package before it writes anything; `pcb-router fpga-check --pinout pkg.txt
+--xdc new.xdc --before old.xdc [--config route.json]` does the check alone: every port on a real ball and
+no two on one, one VCCO per bank, VREF pins free where needed, clocks on clock-capable pins (single-ended on
+the P side), pairs on one P/N pair, configuration pins untouched, every move within its bank, fixed pins
+unmoved. It is a fast check, not Vivado's: run the vendor's pin check on the result.
+
 ## buses
 
 | key | default | meaning |

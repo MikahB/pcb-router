@@ -32,7 +32,9 @@ The loop:
 1. detect(board) for the facts (BGAs, banks with pin functions and nets, buses); plan(board) for a starter config.
 2. Read the resource pcb-router://docs/config (the route.json reference). Ask the user what only they know: which \
 FPGA pins may move (flexible groups) and which must stay (fixed), clock pins (allow), the bus layers. Their \
-constraints file (XDC, pin plan) and schematic are the source.
+constraints file (XDC, pin plan) and schematic are the source. With the XDC and the FPGA vendor's package file \
+(AMD/Xilinx <device><package>pkg.txt), fpga_swap_groups writes the flexible groups for you, with a reason per pin: \
+show the user the fixed pins and ask which other nets are timing-critical (critical=...).
 3. write_config(path, config) until it has no errors (it runs check), then explain_config to show the user the stages.
 4. run(config): starts in the background (minutes to an hour). Poll run_status every minute or two, not faster.
 5. get_report(config): what each stage did, KiCad's counts, what is still unconnected and why. explain_net(config, \
@@ -47,7 +49,8 @@ to write a changed copy (never the input or a board KiCad has open; logged in bo
 change with KiCad's DRC (no new violations) and keep a change list next to the board. Never change a board KiCad has open. When the open nets cluster \
 in one area, propose smaller packages of the same function for the parts there (the user decides: BOM, \
 schematic and constraints must follow).
-6. pin_map(config): pin swaps that must go back into the FPGA constraints and the schematic. Always tell the user \
+6. pin_map(config): pin swaps that must go back into the FPGA constraints and the schematic; sync(..., xdc, pinout) \
+carries them and checks the new constraints against the package (fpga_pin_check alone does the check). Always tell the user \
 about swaps and part moves: they change the design. The result is a draft: the user reviews the copper and runs \
 their own DRC in KiCad before ordering."""
 
@@ -693,20 +696,109 @@ def straighten(board: str, out: str, nets: str | None = None, locked: bool = Fal
 
 @mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False))
 def sync(routed: str, project: str, xdc: str | None = None, xdc_ref: str | None = None, netclasses: str = 'keep',
-         lib: str | None = None, dry_run: bool = False, check: bool = True, config: str | None = None) -> dict:
+         lib: str | None = None, dry_run: bool = False, check: bool = True, config: str | None = None,
+         pinout: str | None = None) -> dict:
     """Carry the routed board into the user's KiCad project (changes the project: ask the user first; refused while
     KiCad has it open; every file it changes is backed up next to routed). Checks the project first (KiCad DRC with
     zones refilled and as stored, schematic parity, ERC), copies the board in (zones filled) and the pcb-router
     design rules, carries the pin swaps into the schematic labels (and xdc PACKAGE_PINs), the part changes into the
     symbol fields (footprints from unknown libraries into the project library), renames stale unconnected nets, and
     checks again: ok is false when a check got worse. netclasses: keep (the project's values; conflicts listed) or
-    routed. dry_run: the report only. Returns the report (also sync-report.md next to routed) with the user's to-do."""
+    routed. dry_run: the report only. pinout: the FPGA package file (e.g. xc7a35tcsg325pkg.txt): the new XDC is
+    checked against it (fpga_pin_check) and nothing is written when that fails. Returns the report (also
+    sync-report.md next to routed) with the user's to-do."""
     from .sync import sync as run
     if netclasses not in ('keep', 'routed'):
         raise ToolError('netclasses: keep or routed')
     p = _path(project, 'project')
     return _edit(run, _path(routed, 'routed'), p, xdc=_path(xdc, 'xdc') if xdc else None, xdc_ref=xdc_ref,
-                 netclasses=netclasses, lib=lib, dry_run=dry_run, validate=check, config=config)
+                 netclasses=netclasses, lib=lib, dry_run=dry_run, validate=check, config=config,
+                 pinout=_path(pinout, 'pinout') if pinout else None)
+
+
+# --- FPGA pin files ------------------------------------------------------------------------------------------
+
+def _pinout(pinout):
+    from .fpga.pinout import read_pinout, UnsupportedPinout
+    try:
+        return read_pinout(_path(pinout, 'pinout'))
+    except UnsupportedPinout as e:
+        raise ToolError(str(e))
+
+
+@mcp.tool(annotations=READ)
+def fpga_pinout(pinout: str, banks: list[str] | None = None) -> dict:
+    """Read an FPGA package pinout file (AMD/Xilinx <device><package>pkg.txt, e.g. xc7a35tcsg325pkg.txt, from AMD's
+    package files page) and return what pcb-router understands of it: per I/O bank the I/O count, type (HR/HP),
+    clock-capable balls (MRCC/SRCC) and VREF balls; with banks=["34"], every pin of those banks (ball, name, kind,
+    pair, polarity, clock, multi-function roles such as D00/FCS_B/DQS). Intel and Lattice files are not read yet."""
+    pkg = _pinout(pinout)
+    out = {'package': pkg.summary()}
+    if banks:
+        out['pins'] = [p.as_dict() for p in pkg.pins.values() if p.bank in banks]
+    return out
+
+
+@mcp.tool(annotations=WRITE_OUT)
+def fpga_swap_groups(pinout: str, xdc: str, board: str | None = None, ref: str | None = None,
+                     critical: list[str] | None = None, pairs: str = 'fixed', clocks: str = 'fixed',
+                     write_to: str | None = None, keep_fixed: bool = True) -> dict:
+    """The FPGA pin-swap groups for route.json (parts.<ref>.flexible), generated from the package pinout file, the
+    XDC and the board instead of written by hand: one flexible group per I/O bank and I/O standard; fixed: clock
+    inputs on clock-capable pins (create_clock, or named like a clock), transceiver and reference-clock pins,
+    configuration pins of the XDC's CONFIG_MODE (SPI flash D00-D03, FCS_B, EMCCLK, PUDC_B), VREF pins a bank needs,
+    differential pairs, and the ports or nets matching critical (regexes; ask the user which nets are
+    timing-critical). Returns flexible (the groups), decisions (every port: fixed or flexible, and why), reserved
+    (free pins kept free), not_in_xdc (board nets on FPGA pins the XDC does not name), warnings and errors. Show the
+    user the fixed pins and their reasons before a run.
+    pinout: the package file. xdc: the constraints. board: the .kicad_pcb (recommended: the groups then name its
+    nets and know the free pins; no KiCad needed). ref: the FPGA's reference (default: found by its balls).
+    pairs: fixed | move (P on P pins, N on N; the router does not keep partners together, so check after).
+    clocks: fixed | allow (other clock-capable pins of the same class in the bank). write_to: a route.json to merge
+    the groups into (same-named groups keep their escape settings and bus: entries, and their fixed pins unless
+    keep_fixed is false: a designer's fixed pin may have a routing reason no pin rule knows); written only without
+    errors."""
+    from .fpga.xdc import read_xdc
+    from .fpga.groups import generate, merge
+    if pairs not in ('fixed', 'move') or clocks not in ('fixed', 'allow'):
+        raise ToolError('pairs: fixed or move; clocks: fixed or allow')
+    pkg = _pinout(pinout)
+    cons = read_xdc(_path(xdc, 'xdc'))
+    pads, r = None, ref or 'U1'
+    if board:
+        from .fpga.board import fpga_pads
+        try:
+            r, pads = fpga_pads(_path(board, 'board'), pkg, ref)
+        except ValueError as e:
+            raise ToolError(str(e))
+    res = generate(pkg, cons, pads, r, critical=critical or (), pairs=pairs, clocks=clocks)
+    if write_to:
+        dst = _path(write_to, 'write_to', must_exist=False)
+        cfg = _read_json(dst, {}) if os.path.exists(dst) else {}
+        cfg, res['changes'] = merge(cfg, res, keep_fixed=keep_fixed)
+        if not res['errors']:
+            with open(dst, 'w') as f:
+                json.dump(cfg, f, indent=2); f.write('\n')
+            res['written'] = dst
+    return res
+
+
+@mcp.tool(annotations=READ)
+def fpga_pin_check(pinout: str, xdc: str, before: str | None = None, config: str | None = None) -> dict:
+    """Check FPGA pin constraints against the package file, fast, before the vendor tool: every port on a real
+    ball and no two on one, one VCCO per bank and standards the bank type (HR/HP) supports, VREF pins free where a
+    bank needs them, clocks on clock-capable pins (single-ended on the P side), differential pairs on one pair,
+    configuration pins untouched. before: the constraints before the pin swaps (then also: every move stays in its
+    bank, transceivers and configuration pins unmoved). config: a route.json whose flexible groups' fixed pins must
+    keep their ports. Returns ok, errors, warnings, moved. Vivado's pin check remains the final word."""
+    from .fpga.xdc import read_xdc
+    from .fpga.check import check
+    pkg = _pinout(pinout)
+    fixed = None
+    if config:
+        _, cfg, _ = _load_config(config)
+        fixed = {b for pc in cfg.get('parts', {}).values() for g in pc.get('flexible', []) for b in g.get('fixed', [])}
+    return check(pkg, read_xdc(_path(xdc, 'xdc')), read_xdc(_path(before, 'before')) if before else None, fixed=fixed)
 
 
 # --- docs ----------------------------------------------------------------------------------------------------
