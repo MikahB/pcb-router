@@ -20,12 +20,25 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   - `pads`: RF parts' ground pads connect solid. The working copy sets them solid.
   - `silk`: silkscreen text off the board edge, over mask openings or too small, and user-facing parts
     (connectors, LEDs, buttons, test points) with no label;
-  - `courtyard`: overlapping courtyards, and a `min_gap` that the courtyard fixer keeps when it has room;
-  - `mating`: tall parts next to a U.FL / MHF connector, with heights from a Height field or the 3D model;
+  - `courtyard`: overlapping courtyards (an error unless the pair is in `allow`), copper pads of two parts
+    closer than `pad_gap` (0.20 mm; different nets an error, the same net a warning, the nets named), and
+    a `min_gap` that the courtyard fixer keeps when it has room;
+  - `mating`: parts taller than 1.5 mm next to a U.FL / MHF connector, with heights from a Height field or
+    the 3D model, and a longer keep-out on the cable side (`exit`, `exit_angle`);
   - `widths`: one track width per net (its class's), neck-downs at pads aside;
   - `diff_pairs`: length match, coupled length at the class gap, pair width.
+
+  Findings are grouped by impact: blocks manufacture, assembly risk, cosmetic or review.
+- `pcb-router silk`: a copy of the board with reference texts moved, shrunk or hidden so none sits over
+  pads, other silkscreen or the board edge, labels shown on connectors, LEDs and test points, and silkscreen
+  lines cut back from pads. The silk check now also reports silkscreen over silkscreen.
+- Track stubs (`finish.stubs`, on by default, and `pcb-router stubs`): after routing, tracks that end only
+  in a copper pour or nowhere are removed, ends beside a pad are extended to its centre, short pieces on a
+  pad or via are removed and collinear runs merged; kept only when KiCad's DRC is no worse.
 - `drc_gate`: KiCad's DRC on the routed board fails the run (exit code 3) on shorts, crossings, dangling
-  copper and clearance errors of ours; unconnected items too with `"unconnected": true`.
+  copper and clearance errors of ours; unconnected items too with `"unconnected": true`. A strict run forces
+  the checks a project may turn off back on and lists the ones it ignores. `pcb-router drc-gate` runs it on
+  any board.
 - `decap`: `limits` per supply and value, and a cap at a choke or ferrite that is far from its IC pin is now
   a warning (`at_choke: "note"` for the old behaviour).
 - `zones[].pad_connection`.

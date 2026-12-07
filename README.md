@@ -154,6 +154,9 @@ pcb-router diagnose route.json routed.kicad_pcb  # why nets on a board are still
 pcb-router straighten route-out/routed.kicad_pcb straight.kicad_pcb   # straighter copper, checked with DRC
 pcb-router sync straight.kicad_pcb ~/kicad/myboard --dry-run         # what would go into your project
 pcb-router layout-check board.kicad_pcb --config route.json          # RF / mixed-signal layout rules
+pcb-router drc-gate board.kicad_pcb                                  # KiCad DRC gate, strict profile (exit 3)
+pcb-router stubs board.kicad_pcb tidy.kicad_pcb                      # track stubs into pours, ends to pad centres
+pcb-router silk board.kicad_pcb silk.kicad_pcb --config route.json   # reference texts clear of pads and silk
 pcb-router fence board.kicad_pcb fenced.kicad_pcb --config route.json   # ground via fences along RF tracks
 ```
 

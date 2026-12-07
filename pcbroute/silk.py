@@ -10,7 +10,7 @@ import math
 
 from .quality import SILK as SILK_DEFAULTS, _box, _cpoly, _poly
 
-DEFAULTS = {'edge': 0.2, 'gap': 0.1, 'mask_gap': 0.05, 'hide': True, 'show_labels': True, 'reach': 3.0, 'step': 0.25}
+DEFAULTS = {'edge_gap': 0.2, 'gap': 0.1, 'mask_gap': 0.05, 'hide': True, 'show_labels': True, 'reach': 3.0, 'step': 0.25}
 
 
 def _settings(cfg):
@@ -53,7 +53,7 @@ def plan(facts, cfg=None):
     import re
     C = _settings(cfg)
     board = _poly(facts.get('outline') or [])
-    inner = board.buffer(-C['edge']) if not board.is_empty else board
+    inner = board.buffer(-C['edge_gap']) if not board.is_empty else board
     res = {'moves': [], 'hidden': [], 'no_room': [], 'shown': []}
     out = {'flags': []}
     check_silk(facts, dict(SD, **{k: C[k] for k in SD if k in C}), out)
