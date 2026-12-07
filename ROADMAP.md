@@ -22,6 +22,34 @@ The main gap today: on a dense board with two BGAs a run ends with a dozen or tw
   third net with a larger clearance can be missed and the route is dropped afterwards
   (`tests/test_consistency.py` has the known case as an expected failure).
 
+## Power distribution
+
+Today the router treats power planes as zones that whatever copper is left over gets poured into, so a power
+layer shared by several rails ends up as narrow, perforated islands snaking between via antipads. Those
+shapes have a high inductance and the decoupling capacitors can't do their job through them. Not worked
+out yet; the idea:
+
+- **Plane pairs (power/ground sandwich).** A power plane right next to a solid ground plane, on a thin
+  dielectric, carries its current with the return directly underneath. The loop is the dielectric
+  thickness, so the spreading inductance is about μ0 · d per square: about 0.1 nH per square at
+  0.075 mm. The pair also adds a little distributed capacitance with no lead inductance, which matters
+  at the highest frequencies, where the decaps no longer help. A narrow neck counts as many squares in a
+  row: 10 mm of a 0.6 mm wide island is about 17 squares, so roughly 1.6 nH, against well under 0.1 nH
+  for a wide plane. AMD/Xilinx's PCB design guides for 7 series and UltraScale (UG483, UG583, the
+  power-distribution chapters) explain this well.
+- **What the router could do.**
+  - Check the stackup: warn when a power layer has no adjacent ground plane, or the dielectric between
+    them is thick.
+  - Plan each rail's shape on the power layer before signals take the room: one wide, convex area per
+    rail, spanning its source (regulator output, bulk capacitors) and its loads (BGA power balls,
+    decaps).
+  - Keep antipads and signal vias out of a rail's main path, and report a rail's narrowest neck and its
+    estimated inductance (squares from source to load).
+  - Treat "a rail split into slivers" as a cost in placement and fan-out, the same way unrouted nets are.
+- **Report first.** Before changing the routing, a `power-planes` report: per rail, its area, its narrowest
+  width, its squares from source to each load and its estimated inductance, plus which layers it shares
+  and with which ground plane it forms a pair.
+
 ## Speed
 
 A dense board takes up to an hour. About 70 % of the worker time is the grid searches; the rest is
