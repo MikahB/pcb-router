@@ -1,0 +1,59 @@
+# The optional native kernels (native/, package pcb-router-native): build abi3 wheels on Linux, macOS and
+# Windows and test each against the numba kernels it replaces. The wheels are workflow artifacts; publish.yml
+# calls this workflow on a release tag and uploads them to PyPI. Without the extension pcb-router runs the numba versions (test.yml covers that).
+name: native
+# Manual only (Actions tab or `gh workflow run`); run the tests locally otherwise.
+on:
+  workflow_dispatch:
+  workflow_call:      # publish.yml runs it on the release tag
+jobs:
+  wheels:
+    name: wheel ${{ matrix.os }} ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, target: x86_64, manylinux: auto, test: true}
+          - {os: ubuntu-24.04-arm, target: aarch64, manylinux: auto, test: true}
+          - {os: macos-14, target: aarch64, test: true}
+          - {os: macos-14, target: x86_64, test: false}       # cross-compiled on the arm runner: built, not run
+          - {os: windows-latest, target: x64, test: true}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # one abi3 wheel per platform covers Python 3.10 and later
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: native
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.target }}
+          path: native/dist/*.whl
+      # the wheel against the numba kernels: same paths, same answers
+      - name: test the wheel
+        if: matrix.test
+        shell: bash
+        run: |
+          pip install -e '.[test]'
+          pip install --no-index --find-links native/dist pcb-router-native
+          python -c "from pcbroute import native; assert native.NATIVE, 'extension not loaded'; print(native.backend())"
+          pytest -q tests/test_native.py
+  sdist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: native
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: native/dist/*.tar.gz

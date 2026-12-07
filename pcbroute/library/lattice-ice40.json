@@ -1,0 +1,14 @@
+{
+  "name": "lattice-ice40",
+  "vendor": "Lattice",
+  "families": ["iCE40 HX/LP"],
+  "source": "Pin names of KiCad's FPGA_Lattice symbols (ICE40HX*): IO<side>_<number>[A|B][_<function>]",
+  "detect": "^IO[LRTB]_\\d+",
+  "bank": "^IO([LRTB])_",
+  "clock": "GBIN",
+  "power": ["^VCC$", "^VCCIO_\\d+$", "^VCCPLL\\d*$", "^GNDPLL\\d*$", "^VPP_", "^VCC_SPI$", "^GND$"],
+  "notes": "On iCE40 HX each side is one bank (top 0, right 1, bottom 2, left 3), so the side letter is the bank. Check other iCE40 parts (UltraPlus) against their datasheet.",
+  "footprints": [
+    {"match": "Lattice_iCE40_csBGA-132_.*_P0\\.5mm", "pitch": 0.5, "escape": {"via_in_pad": true, "dogbone": "diag"}}
+  ]
+}

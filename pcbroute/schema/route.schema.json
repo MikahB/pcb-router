@@ -1,0 +1,2203 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://github.com/embeddedci-com/pcb-router/schema/route.schema.json",
+ "title": "pcb-router route config (intent)",
+ "description": "What a board needs routed: BGAs and their escapes, flexible (swappable) pins, buses. See pcbroute/docs/config.md (or `pcb-router docs config`).",
+ "type": "object",
+ "required": [
+  "board"
+ ],
+ "properties": {
+  "version": {
+   "type": "integer",
+   "minimum": 1,
+   "description": "the route.json format this file is written for (1); plan writes it, and a pcb-router that does not know it refuses the file"
+  },
+  "comment": {
+   "type": "string"
+  },
+  "board": {
+   "type": "string",
+   "description": "input .kicad_pcb, relative to this file; never written"
+  },
+  "project": {
+   "type": "string"
+  },
+  "out": {
+   "type": "string"
+  },
+  "layers": {
+   "oneOf": [
+    {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    {
+     "type": "object",
+     "required": [
+      "signal"
+     ],
+     "properties": {
+      "signal": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "bus": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "additionalProperties": false
+    }
+   ]
+  },
+  "via": {
+   "type": "array",
+   "items": {
+    "type": "number"
+   },
+   "minItems": 2,
+   "maxItems": 2
+  },
+  "window": {
+   "oneOf": [
+    {
+     "const": "board"
+    },
+    {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4
+    }
+   ]
+  },
+  "grid": {
+   "type": "number"
+  },
+  "zone_obstacles": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "protect": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "protect_classes": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "movable_refs": {
+   "type": "string"
+  },
+  "rip": {
+   "type": "array"
+  },
+  "moves": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "ref",
+     "dx",
+     "dy"
+    ],
+    "properties": {
+     "rot": {
+      "type": "number",
+      "description": "degrees (a multiple of 90), turned about the footprint origin before the shift"
+     }
+    }
+   }
+  },
+  "parts": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "properties": {
+     "pins": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "pin-name rules, over the library's (pcbroute/library/): the family, the I/O bank pattern (its first group is the bank), clock-capable pins, power and ground pins",
+      "properties": {
+       "family": {
+        "type": "string",
+        "description": "a library entry's name, e.g. xilinx"
+       },
+       "bank": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "description": "regex on pin functions; group 1 is the bank"
+       },
+       "clock": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "description": "regex on pin functions of clock-capable pins"
+       },
+       "power": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "regexes on pin functions of power/ground pins"
+       }
+      }
+     },
+     "footprint": {
+      "description": "escape defaults from a library footprint (its match string) or given here",
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "pitch": {
+          "type": "number"
+         },
+         "escape": {
+          "type": "object"
+         }
+        }
+       }
+      ]
+     },
+     "comment": {
+      "type": "string"
+     },
+     "escape": {
+      "type": "object",
+      "properties": {
+       "via_in_pad": {
+        "description": "true: via in pad for every ball; \"power\": only power/ground balls; \"inner_rings\": only balls of ring `vip_ring` (3) and deeper",
+        "oneOf": [
+         {
+          "type": "boolean"
+         },
+         {
+          "enum": [
+           "power",
+           "inner_rings"
+          ]
+         }
+        ]
+       },
+       "dogbone": {
+        "enum": [
+         "diag",
+         "radial",
+         "none"
+        ]
+       },
+       "sides": {
+        "type": "array",
+        "items": {
+         "enum": [
+          "F",
+          "B"
+         ]
+        }
+       },
+       "min_ring": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "additionalProperties": false
+     },
+     "flexible": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "pins",
+        "nets"
+       ],
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "comment": {
+         "type": "string"
+        },
+        "pins": {
+         "type": "string",
+         "description": "regex on the pin function, e.g. ^IO_.*_34$"
+        },
+        "nets": {
+         "oneOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         ],
+         "description": "net regexes or bus:<name>"
+        },
+        "fixed": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "pin numbers that keep their net"
+        },
+        "allow": {
+         "type": "object",
+         "additionalProperties": {
+          "type": "string"
+         },
+         "description": "{net regex: pin-function regex}"
+        },
+        "spares": {
+         "type": "boolean"
+        },
+        "escape": {
+         "type": "object",
+         "properties": {
+          "via_in_pad": {
+           "description": "true: via in pad for every ball; \"power\": only power/ground balls; \"inner_rings\": only balls of ring `vip_ring` (3) and deeper",
+           "oneOf": [
+            {
+             "type": "boolean"
+            },
+            {
+             "enum": [
+              "power",
+              "inner_rings"
+             ]
+            }
+           ]
+          },
+          "dogbone": {
+           "enum": [
+            "diag",
+            "radial",
+            "none"
+           ]
+          },
+          "sides": {
+           "type": "array",
+           "items": {
+            "enum": [
+             "F",
+             "B"
+            ]
+           }
+          },
+          "min_ring": {
+           "type": "integer",
+           "minimum": 1
+          }
+         },
+         "additionalProperties": false
+        }
+       },
+       "additionalProperties": false
+      }
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "buses": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "between": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 2,
+      "maxItems": 2
+     },
+     "nets": {
+      "oneOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     },
+     "exclude": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "layers": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "series_refs": {
+      "type": "string"
+     },
+     "corridor": {
+      "enum": [
+       "auto",
+       "off"
+      ]
+     },
+     "corridor_margin": {
+      "type": "number"
+     },
+     "corridor_cost": {
+      "type": "number"
+     },
+     "flexible": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "passives_escape": {
+      "type": "boolean"
+     },
+     "passives_sides": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "layer_cost": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "number"
+      }
+     },
+     "net_layers": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "width": {
+      "type": "number"
+     },
+     "vias": {
+      "oneOf": [
+       {
+        "enum": [
+         "none",
+         "all"
+        ]
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     },
+     "viacost": {
+      "type": "number"
+     },
+     "max_stalls": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "stall_freeze": {
+      "type": "boolean"
+     },
+     "exit_lane": {
+      "type": "number",
+      "minimum": 0
+     },
+     "named_blocker": {
+      "type": "boolean"
+     },
+     "blocker_near": {
+      "type": "number"
+     },
+     "blocker_tries": {
+      "type": "integer"
+     },
+     "blocker_trials": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Most trial contexts the named-blocker step builds for one blocked net (default 16). A count, not a time, so every machine finds the same blocker"
+     },
+     "check_connect": {
+      "type": "boolean"
+     },
+     "repair_tries": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "repair_vias": {
+      "oneOf": [
+       {
+        "enum": [
+         "all",
+         "none"
+        ]
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     },
+     "no_escape": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "cost_regions": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "poly",
+        "cost"
+       ],
+       "properties": {
+        "poly": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+         },
+         "minItems": 3
+        },
+        "cost": {
+         "type": "number"
+        },
+        "except": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "array",
+           "items": {
+            "type": "number"
+           },
+           "minItems": 2,
+           "maxItems": 2
+          },
+          "minItems": 3
+         }
+        },
+        "layers": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     },
+     "novia": {
+      "type": "array",
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+       },
+       "minItems": 3
+      }
+     },
+     "window": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4
+     },
+     "init": {
+      "type": "array",
+      "items": {
+       "enum": [
+        "keep",
+        "lsa",
+        "lsa2",
+        "random"
+       ]
+      }
+     },
+     "seeds": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      }
+     },
+     "iters": {
+      "type": "integer"
+     },
+     "swap_p": {
+      "type": "number"
+     },
+     "reloc_p": {
+      "type": "number"
+     },
+     "turn": {
+      "type": "number"
+     },
+     "pmul": {
+      "type": "number",
+      "description": "Growth of the congestion pressure per pass (default 1.3); lower converges slower and more evenly (dense fan-outs: 1.1-1.15 with more iters)."
+     },
+     "pmax": {
+      "type": "number"
+     },
+     "unblock": {
+      "type": "boolean"
+     },
+     "lock": {
+      "type": "boolean"
+     },
+     "comment": {
+      "type": "string"
+     },
+     "pairs": {
+      "oneOf": [
+       {
+        "enum": [
+         "auto",
+         "off"
+        ]
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        }
+       }
+      ],
+      "description": "differential pairs routed together: auto (X_P/X_N, X+/X-) or [[P, N], ...]"
+     },
+     "pair_width": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "pair_gap": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "pair_breakout": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "escalate": {
+      "type": "object",
+      "properties": {
+       "vias": {
+        "type": "boolean"
+       },
+       "layers": {
+        "type": "boolean"
+       },
+       "keep_novia": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "additionalProperties": false
+     },
+     "stall": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "hotspot_retries": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Old blind retries; ignored when hotspots is on (the default)."
+     },
+     "scenarios": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Scenarios per stage when fill_seeds is on (default 10). Workers run them in parallel; fewer cores take longer, not another result."
+     },
+     "solved_stop": {
+      "type": "boolean",
+      "description": "Once one scenario solves the stage, the others stop solved_grace passes later (default false: faster, but which pass that is depends on timing, so results differ between machines)."
+     },
+     "drc_terms": {
+      "type": "boolean",
+      "description": "A stage of unconnected or half-routed nets takes its terminals from KiCad's unconnected items (default true)."
+     },
+     "hotspot_power": {
+      "type": "boolean",
+      "description": "A hotspot round also runs when only power pads are left off their plane (default true)."
+     },
+     "hotspot_power_pads": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "At most this many power pads are mapped per hotspot round (default 24)."
+     },
+     "repair": {
+      "type": "boolean",
+      "description": "When the best pass still fails, try the failed nets alone against the rest (default true)."
+     },
+     "rip_stage_nets": {
+      "type": "boolean",
+      "description": "The board's own copper of the stage's nets is ripped before the stage routes them (default true; the finish rounds: false)."
+     },
+     "solved_grace": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "shuffle_order": {
+      "type": "boolean",
+      "description": "Scenarios with a seed other than 1 start from a shuffled net order (default true)."
+     },
+     "via_spot_cost": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Cost on one planned via spot (and its stub) next to every SMD pad of a net a later stage or the finish rounds still route, for this stage's nets; 0 turns it off (default 30)."
+     },
+     "hotspot_own_parts": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Hotspot rounds: how many of a blocked net's own small parts (pull-ups, series parts) to try turning or moving (default 3)."
+     },
+     "hotspot_move_tries": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Hotspot rounds: trial positions per part move (default 6)."
+     },
+     "feasibility": {
+      "type": "boolean",
+      "description": "Score each scenario also by how many nets of the later stages can no longer get through its copper (default true)."
+     },
+     "feasibility_max": {
+      "type": "integer",
+      "description": "How many later nets to check (default 80)."
+     },
+     "unlock": {
+      "type": "boolean",
+      "description": "Last resort of the unblock step: when loose copper and small parts don't explain why a net can't route alone, rip the locked copper of earlier stages in its way and route those nets again (default true)."
+     },
+     "unlock_max": {
+      "type": "integer",
+      "description": "At most this many earlier-stage nets ripped per stage (default 3)."
+     },
+     "unlock_buses": {
+      "type": "boolean",
+      "description": "Allow unlock to rip bus nets too (default false)."
+     },
+     "anneal_until": {
+      "type": "number",
+      "description": "Pin swaps and relocations fade out linearly and stop at this point: a fraction of the passes (<= 1) or a pass number (default 0.6). After it, plain PathFinder converges."
+     },
+     "hotspots": {
+      "type": "boolean",
+      "description": "After the stage, map where failed nets fail and what is in the way (power vias, vias, tracks, parts, competing routes), act on it (rip, keep new vias out of the corridor, move parts, keep same-side nets on their outer layer) and route only the nets involved again (default true). Replaces hotspot_retries."
+     },
+     "fill_seeds": {
+      "type": "boolean",
+      "description": "Add seeds until the stage has `scenarios` scenarios (default true). The count does not depend on --jobs, so a run gives the same result on any machine."
+     },
+     "impedance": {"type": "array", "items": {"type": "object", "required": ["nets"], "properties": {"nets": {"type": "string"}, "widths": {"type": "object", "additionalProperties": {"type": "number"}}, "gaps": {"type": "object", "additionalProperties": {"type": "number"}}}}, "description": "Controlled impedance: [{nets: regex, widths: {layer: mm}, gaps: {layer: mm}}]; the first rule that matches a net gives its track width (and pair gap) per layer."},
+     "layer_dirs": {
+      "type": "object",
+      "additionalProperties": {"enum": ["h", "v"]},
+      "description": "Preferred direction per layer, e.g. {\"In2.Cu\": \"h\", \"In5.Cu\": \"v\"}: steps across it cost more (layer_dir_cost)."
+     },
+     "layer_dir_cost": {
+      "type": "number",
+      "description": "Extra cost of a step across the preferred direction (default 0.5; diagonal steps half)."
+     },
+     "hotspot_renegotiate": {
+      "type": "boolean",
+      "description": "Route every signal net of the stage that runs through a hotspot window again together with the failed nets there (default true)."
+     },
+     "hotspot_renegotiate_max": {
+      "type": "number",
+      "description": "At most this many extra nets per hotspot round (default 40; 0 turns it off)."
+     },
+     "hotspot_margin": {
+      "type": "number",
+      "description": "Margin around a hotspot box for hotspot_renegotiate, mm (default 0.5)."
+     },
+     "escape_match": {
+      "type": "boolean",
+      "description": "Plan the escapes of a part's stage pins jointly, as a maximum matching of pins to spots (default true); false plans them one by one in net order."
+     },
+     "hotspot_escape_parts": {
+      "type": "boolean",
+      "description": "The hotspot map names movable parts whose pads cover every escape spot of a failed net's BGA ball, and the hotspot phase moves them until the ball has a spot (default true)."
+     },
+     "half_routed": {
+      "type": "boolean",
+      "description": "With nets.unrouted_only: a net that has copper but that KiCad still reports unconnected stays in the stage, joined piece to piece (default true)."
+     },
+     "hotspot_cut_margin": {
+      "type": "number",
+      "description": "The capacity cut across a hotspot reaches this far beyond its box on both ends, mm (default 2). The map and the report give, for the tightest cut, the tracks that must cross and the room for them."
+     },
+     "hotspot_rounds": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Hotspot rounds per stage (default 2); a round that doesn't score better ends them."
+     },
+     "hotspot_moves": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Parts a hotspot round may try to move (default 4)."
+     },
+     "hotspot_move_max": {
+      "type": "number",
+      "minimum": 0,
+      "description": "How far a hotspot round may move a part, mm (default 1.7 x move_max)."
+     },
+     "via_keepout": {
+      "type": "array",
+      "description": "Corridors kept free of new vias of other nets: [{pts: [[x, y], ...], r: mm, nets: [nets allowed inside]}]. Set by the hotspot phase; may be given by hand.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "pts": {
+         "type": "array"
+        },
+        "r": {
+         "type": "number"
+        },
+        "nets": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "required": [
+        "pts"
+       ]
+      }
+     }
+    },
+    "additionalProperties": false
+   }
+  },
+  "fanout": {
+   "oneOf": [
+    {
+     "const": "auto"
+    },
+    {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "part"
+      ],
+      "properties": {
+       "part": {
+        "type": "string"
+       },
+       "layer_cost": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "number"
+        }
+       },
+       "net_layers": {
+        "type": "object",
+        "additionalProperties": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       },
+       "width": {
+        "type": "number"
+       },
+       "vias": {
+        "oneOf": [
+         {
+          "enum": [
+           "none",
+           "all"
+          ]
+         },
+         {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        ]
+       },
+       "viacost": {
+        "type": "number"
+       },
+       "max_stalls": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "stall_freeze": {
+        "type": "boolean"
+       },
+       "exit_lane": {
+        "type": "number",
+        "minimum": 0
+       },
+       "named_blocker": {
+        "type": "boolean"
+       },
+       "blocker_near": {
+        "type": "number"
+       },
+       "blocker_tries": {
+        "type": "integer"
+       },
+       "blocker_trials": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "check_connect": {
+        "type": "boolean"
+       },
+       "repair_tries": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "repair_vias": {
+        "oneOf": [
+         {
+          "enum": [
+           "all",
+           "none"
+          ]
+         },
+         {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        ]
+       },
+       "no_escape": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       "cost_regions": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "required": [
+          "poly",
+          "cost"
+         ],
+         "properties": {
+          "poly": {
+           "type": "array",
+           "items": {
+            "type": "array",
+            "items": {
+             "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+           },
+           "minItems": 3
+          },
+          "cost": {
+           "type": "number"
+          },
+          "except": {
+           "type": "array",
+           "items": {
+            "type": "array",
+            "items": {
+             "type": "array",
+             "items": {
+              "type": "number"
+             },
+             "minItems": 2,
+             "maxItems": 2
+            },
+            "minItems": 3
+           }
+          },
+          "layers": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         }
+        }
+       },
+       "novia": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+         },
+         "minItems": 3
+        }
+       },
+       "window": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 4,
+        "maxItems": 4
+       },
+       "init": {
+        "type": "array",
+        "items": {
+         "enum": [
+          "keep",
+          "lsa",
+          "lsa2",
+          "random"
+         ]
+        }
+       },
+       "seeds": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        }
+       },
+       "iters": {
+        "type": "integer"
+       },
+       "swap_p": {
+        "type": "number"
+       },
+       "reloc_p": {
+        "type": "number"
+       },
+       "turn": {
+        "type": "number"
+       },
+       "pmul": {
+        "type": "number",
+        "description": "Growth of the congestion pressure per pass (default 1.3); lower converges slower and more evenly (dense fan-outs: 1.1-1.15 with more iters)."
+       },
+       "pmax": {
+        "type": "number"
+       },
+       "unblock": {
+        "type": "boolean"
+       },
+       "lock": {
+        "type": "boolean"
+       },
+       "comment": {
+        "type": "string"
+       },
+       "pairs": {
+        "oneOf": [
+         {
+          "enum": [
+           "auto",
+           "off"
+          ]
+         },
+         {
+          "type": "array",
+          "items": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           },
+           "minItems": 2,
+           "maxItems": 2
+          }
+         }
+        ],
+        "description": "differential pairs routed together: auto (X_P/X_N, X+/X-) or [[P, N], ...]"
+       },
+       "pair_width": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "pair_gap": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "pair_breakout": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "escalate": {
+        "type": "object",
+        "properties": {
+         "vias": {
+          "type": "boolean"
+         },
+         "layers": {
+          "type": "boolean"
+         },
+         "keep_novia": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "additionalProperties": false
+       },
+       "stall": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "hotspot_retries": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Old blind retries; ignored when hotspots is on (the default)."
+       },
+       "scenarios": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Scenarios per stage when fill_seeds is on (default 10). Workers run them in parallel; fewer cores take longer, not another result."
+       },
+       "solved_stop": {
+        "type": "boolean",
+        "description": "Once one scenario solves the stage, the others stop solved_grace passes later (default false: faster, but which pass that is depends on timing, so results differ between machines)."
+       },
+       "drc_terms": {
+        "type": "boolean",
+        "description": "A stage of unconnected or half-routed nets takes its terminals from KiCad's unconnected items (default true)."
+       },
+       "hotspot_power": {
+        "type": "boolean",
+        "description": "A hotspot round also runs when only power pads are left off their plane (default true)."
+       },
+       "hotspot_power_pads": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "At most this many power pads are mapped per hotspot round (default 24)."
+       },
+       "repair": {
+        "type": "boolean",
+        "description": "When the best pass still fails, try the failed nets alone against the rest (default true)."
+       },
+       "rip_stage_nets": {
+        "type": "boolean",
+        "description": "The board's own copper of the stage's nets is ripped before the stage routes them (default true; the finish rounds: false)."
+       },
+       "solved_grace": {
+        "type": "integer",
+        "minimum": 0
+       },
+       "shuffle_order": {
+        "type": "boolean",
+        "description": "Scenarios with a seed other than 1 start from a shuffled net order (default true)."
+       },
+       "via_spot_cost": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Cost on one planned via spot (and its stub) next to every SMD pad of a net a later stage or the finish rounds still route, for this stage's nets; 0 turns it off (default 30)."
+       },
+       "hotspot_own_parts": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Hotspot rounds: how many of a blocked net's own small parts (pull-ups, series parts) to try turning or moving (default 3)."
+       },
+       "hotspot_move_tries": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Hotspot rounds: trial positions per part move (default 6)."
+       },
+       "feasibility": {
+        "type": "boolean",
+        "description": "Score each scenario also by how many nets of the later stages can no longer get through its copper (default true)."
+       },
+       "feasibility_max": {
+        "type": "integer",
+        "description": "How many later nets to check (default 80)."
+       },
+       "unlock": {
+        "type": "boolean",
+        "description": "Last resort of the unblock step: when loose copper and small parts don't explain why a net can't route alone, rip the locked copper of earlier stages in its way and route those nets again (default true)."
+       },
+       "unlock_max": {
+        "type": "integer",
+        "description": "At most this many earlier-stage nets ripped per stage (default 3)."
+       },
+       "unlock_buses": {
+        "type": "boolean",
+        "description": "Allow unlock to rip bus nets too (default false)."
+       },
+       "anneal_until": {
+        "type": "number",
+        "description": "Pin swaps and relocations fade out linearly and stop at this point: a fraction of the passes (<= 1) or a pass number (default 0.6). After it, plain PathFinder converges."
+       },
+       "hotspots": {
+        "type": "boolean",
+        "description": "After the stage, map where failed nets fail and what is in the way (power vias, vias, tracks, parts, competing routes), act on it (rip, keep new vias out of the corridor, move parts, keep same-side nets on their outer layer) and route only the nets involved again (default true). Replaces hotspot_retries."
+       },
+       "fill_seeds": {
+        "type": "boolean",
+        "description": "Add seeds until the stage has `scenarios` scenarios (default true). The count does not depend on --jobs, so a run gives the same result on any machine."
+       },
+       "impedance": {"type": "array", "items": {"type": "object", "required": ["nets"], "properties": {"nets": {"type": "string"}, "widths": {"type": "object", "additionalProperties": {"type": "number"}}, "gaps": {"type": "object", "additionalProperties": {"type": "number"}}}}, "description": "Controlled impedance: [{nets: regex, widths: {layer: mm}, gaps: {layer: mm}}]; the first rule that matches a net gives its track width (and pair gap) per layer."},
+       "layer_dirs": {
+        "type": "object",
+        "additionalProperties": {"enum": ["h", "v"]},
+        "description": "Preferred direction per layer, e.g. {\"In2.Cu\": \"h\", \"In5.Cu\": \"v\"}: steps across it cost more (layer_dir_cost)."
+       },
+       "layer_dir_cost": {
+        "type": "number",
+        "description": "Extra cost of a step across the preferred direction (default 0.5; diagonal steps half)."
+       },
+       "hotspot_renegotiate": {
+        "type": "boolean",
+        "description": "Route every signal net of the stage that runs through a hotspot window again together with the failed nets there (default true)."
+       },
+       "hotspot_renegotiate_max": {
+        "type": "number",
+        "description": "At most this many extra nets per hotspot round (default 40; 0 turns it off)."
+       },
+       "hotspot_margin": {
+        "type": "number",
+        "description": "Margin around a hotspot box for hotspot_renegotiate, mm (default 0.5)."
+       },
+       "escape_match": {
+        "type": "boolean",
+        "description": "Plan the escapes of a part's stage pins jointly, as a maximum matching of pins to spots (default true); false plans them one by one in net order."
+       },
+       "hotspot_escape_parts": {
+        "type": "boolean",
+        "description": "The hotspot map names movable parts whose pads cover every escape spot of a failed net's BGA ball, and the hotspot phase moves them until the ball has a spot (default true)."
+       },
+       "half_routed": {
+        "type": "boolean",
+        "description": "With nets.unrouted_only: a net that has copper but that KiCad still reports unconnected stays in the stage, joined piece to piece (default true)."
+       },
+       "hotspot_cut_margin": {
+        "type": "number",
+        "description": "The capacity cut across a hotspot reaches this far beyond its box on both ends, mm (default 2). The map and the report give, for the tightest cut, the tracks that must cross and the room for them."
+       },
+       "hotspot_rounds": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Hotspot rounds per stage (default 2); a round that doesn't score better ends them."
+       },
+       "hotspot_moves": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Parts a hotspot round may try to move (default 4)."
+       },
+       "hotspot_move_max": {
+        "type": "number",
+        "minimum": 0,
+        "description": "How far a hotspot round may move a part, mm (default 1.7 x move_max)."
+       },
+       "via_keepout": {
+        "type": "array",
+        "description": "Corridors kept free of new vias of other nets: [{pts: [[x, y], ...], r: mm, nets: [nets allowed inside]}]. Set by the hotspot phase; may be given by hand.",
+        "items": {
+         "type": "object",
+         "properties": {
+          "pts": {
+           "type": "array"
+          },
+          "r": {
+           "type": "number"
+          },
+          "nets": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          }
+         },
+         "required": [
+          "pts"
+         ]
+        }
+       }
+      },
+      "additionalProperties": false
+     }
+    }
+   ]
+  },
+  "planes": {
+   "description": "Vias from the BGA power and ground balls to their planes, placed in a first stage before any signal is routed, so the signals leave room for them. 'auto' (default): every BGA, when the board has inner plane zones. false: only the finish rounds add plane vias.",
+   "oneOf": [
+    {
+     "const": "auto"
+    },
+    {
+     "type": "boolean"
+    },
+    {
+     "type": "object",
+     "properties": {
+      "refs": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "parts to fan out (default: every BGA)"
+      },
+      "nets": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       },
+       "description": "regexes of the plane nets (default: ground, +rails, VCC/VDD)"
+      },
+      "stub_width": {
+       "type": "number"
+      },
+      "reach": {
+       "type": "number"
+      },
+      "inset": {
+       "type": "number"
+      },
+      "route_width": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false
+    }
+   ]
+  },
+  "pins": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "pin-name rules, over the library's (pcbroute/library/): the family, the I/O bank pattern (its first group is the bank), clock-capable pins, power and ground pins",
+   "properties": {
+    "family": {
+     "type": "string",
+     "description": "a library entry's name, e.g. xilinx"
+    },
+    "bank": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "regex on pin functions; group 1 is the bank"
+    },
+    "clock": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "regex on pin functions of clock-capable pins"
+    },
+    "power": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "regexes on pin functions of power/ground pins"
+    }
+   }
+  },
+  "library": {
+   "description": "extra pin-name library folder(s), relative to this file; their files replace library entries of the same name",
+   "oneOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   ]
+  },
+  "series_refs": {
+   "type": "string",
+   "description": "regex on refs of 2-pin series parts a bus may pass through (default ^(R|FB|L)\\d)"
+  },
+  "connector_refs": {
+   "type": "string",
+   "description": "regex on refs of connectors and test points that get reserved escapes (default ^(J|P|CN|TP|X)\\d)"
+  },
+  "passive_refs": {
+   "type": "string",
+   "description": "regex on refs that never count as a bus end (default ^(R|C|L|FB|D|LED|TP)\\d)"
+  },
+  "cleanup": {
+   "description": "fixes to the working copy of the input board before routing (the input board is never written)",
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "duplicate_vias": {"type": "boolean", "description": "drop a same-net via closer than hole-to-hole to another, keeping the one with tracks, else the first (default true)"}
+   }
+  },
+  "zones": {
+   "description": "copper zones (power islands, plane extensions) added to a working copy of the board before routing; the input board is never written. `pcb-router zones` applies them alone",
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["net", "layer", "poly"],
+    "properties": {
+     "net": {"type": "string"},
+     "layer": {"type": "string", "description": "a copper layer, e.g. In4.Cu"},
+     "poly": {"type": "array", "minItems": 3, "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+              "description": "the outline, [x, y] in mm, board coordinates"},
+     "priority": {"type": "integer", "minimum": 0, "description": "default: one above the other nets' zones it overlaps on that layer"},
+     "template": {"enum": ["existing", "none"], "description": "existing (default): copy the settings of the net's largest zone on that layer; none: KiCad's defaults"},
+     "name": {"type": "string"},
+     "clearance": {"type": "number", "minimum": 0, "description": "mm"},
+     "min_width": {"type": "number", "minimum": 0, "description": "mm, the zone's minimum width"},
+     "drop_close_vias": {"type": "boolean", "description": "drop same-net vias inside the zone that are closer than hole-to-hole to another and have no track (default true)"}
+    }
+   }
+  },
+  "pair_suffixes": {
+   "type": "array",
+   "items": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "minItems": 2,
+    "maxItems": 2
+   },
+   "description": "differential pair name endings for pairs: auto, [P, N] (default [[\"_P\", \"_N\"], [\"+\", \"-\"]])"
+  },
+  "kicad_python": {
+   "type": "string",
+   "description": "KiCad's python (with pcbnew); default: KICAD_PYTHON or where KiCad installs it"
+  },
+  "kicad_cli": {
+   "type": "string",
+   "description": "kicad-cli; default: KICAD_CLI or where KiCad installs it"
+  },
+  "power_nets": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "Extra regexes of power / ground nets (added to GND, AGND/DGND, +rails, VCC*/VDD*/VSS*). Nets with a zone on an inner layer count as power too. Power nets are never routed as signals; they get plane vias."
+  },
+  "cache": {
+   "type": "boolean",
+   "description": "Keep what earlier runs learned in <out>/cache (default true): routes that cannot exist (keyed by a hash of the obstacles and terminals, so a stale entry never matches), and each scenario's congestion history. false: every run starts cold and is reproducible."
+  },
+  "finish": {
+   "type": "object",
+   "properties": {
+    "rounds": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "plain_pass": {
+     "type": "boolean",
+     "description": "After every finish round, route every net still unconnected alone with the plain rules (a power net: its own fan-out, then each unconnected pair KiCad reports, end to end); kept when the real unconnected count drops by more than the dangling ends added and no other violation rises (default true)"
+    },
+    "first": {
+     "type": "array",
+     "items": {"type": "string"},
+     "description": "Net name regexes the plain pass tries first, in this order (the rest keep KiCad's order): put the nets you changed the board for, or the ones the rest depend on, ahead"
+    },
+    "plain_rips": {
+     "type": "boolean",
+     "description": "A power pair the plain pass can't route at its class width nor narrow is tried once more with the finish rounds' unblock (rip what walls it in, route those nets again); kept only when the board gets better (default true)"
+    },
+    "plain_islands": {
+     "type": "boolean",
+     "description": "The plain pass also joins the pieces of a zone net that are cut off from the rest (a pad on a scrap of pour, an island KiCad reports zone to zone): each is routed to the nearest copper of the net's main body (default true)"
+    },
+    "cleanup": {
+     "type": "boolean",
+     "description": "Last step of a run: drop duplicate tracks, then every track and via KiCad's DRC calls dangling (the board's own copper too: a via connected on one layer carries nothing), until none is left; kept only when nothing gets less connected (default true)"
+    },
+    "straighten": {
+     "description": "After the cleanup: fewer, straighter tracks. Per net and layer, a run between pads, vias and branches becomes the fewest 0/45/90 degree pieces that keep the clearances and are no longer (pcb-router straighten); the router's own locked tracks too, the user's not. KiCad's DRC puts back every net that gets less connected or gains a violation. true, or an object (default false)",
+     "oneOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "exclude": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Net regexes left as routed (RF, controlled impedance, length-matched groups); differential pairs and the nets of an impedance rule are always left alone"
+        }
+       }
+      }
+     ]
+    },
+    "plain_pairs": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Most unconnected pairs of one power net the plain pass routes end to end (default 12)"
+    },
+    "power_nets": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "layer_cost": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "number"
+     }
+    },
+    "net_layers": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "width": {
+     "type": "number"
+    },
+    "vias": {
+     "oneOf": [
+      {
+       "enum": [
+        "none",
+        "all"
+       ]
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     ]
+    },
+    "viacost": {
+     "type": "number"
+    },
+    "max_stalls": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "stall_freeze": {
+     "type": "boolean"
+    },
+    "exit_lane": {
+     "type": "number",
+     "minimum": 0
+    },
+    "named_blocker": {
+     "type": "boolean"
+    },
+    "blocker_near": {
+     "type": "number"
+    },
+    "blocker_tries": {
+     "type": "integer"
+    },
+    "blocker_trials": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "check_connect": {
+     "type": "boolean"
+    },
+    "repair_tries": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "repair_vias": {
+     "oneOf": [
+      {
+       "enum": [
+        "all",
+        "none"
+       ]
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     ]
+    },
+    "no_escape": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "cost_regions": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "poly",
+       "cost"
+      ],
+      "properties": {
+       "poly": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        "minItems": 3
+       },
+       "cost": {
+        "type": "number"
+       },
+       "except": {
+        "type": "array",
+        "items": {
+         "type": "array",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+         },
+         "minItems": 3
+        }
+       },
+       "layers": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    },
+    "novia": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      },
+      "minItems": 3
+     }
+    },
+    "window": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 4,
+     "maxItems": 4
+    },
+    "init": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "keep",
+       "lsa",
+       "lsa2",
+       "random"
+      ]
+     }
+    },
+    "seeds": {
+     "type": "array",
+     "items": {
+      "type": "integer"
+     }
+    },
+    "iters": {
+     "type": "integer"
+    },
+    "swap_p": {
+     "type": "number"
+    },
+    "reloc_p": {
+     "type": "number"
+    },
+    "turn": {
+     "type": "number"
+    },
+    "pmul": {
+     "type": "number",
+     "description": "Growth of the congestion pressure per pass (default 1.3); lower converges slower and more evenly (dense fan-outs: 1.1-1.15 with more iters)."
+    },
+    "pmax": {
+     "type": "number"
+    },
+    "unblock": {
+     "type": "boolean"
+    },
+    "lock": {
+     "type": "boolean"
+    },
+    "comment": {
+     "type": "string"
+    },
+    "pairs": {
+     "oneOf": [
+      {
+       "enum": [
+        "auto",
+        "off"
+       ]
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "minItems": 2,
+        "maxItems": 2
+       }
+      }
+     ],
+     "description": "differential pairs routed together: auto (X_P/X_N, X+/X-) or [[P, N], ...]"
+    },
+    "pair_width": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "pair_gap": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "pair_breakout": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "escalate": {
+     "type": "object",
+     "properties": {
+      "vias": {
+       "type": "boolean"
+      },
+      "layers": {
+       "type": "boolean"
+      },
+      "keep_novia": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "additionalProperties": false
+    },
+    "stall": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "hotspot_retries": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Old blind retries; ignored when hotspots is on (the default)."
+    },
+    "scenarios": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Scenarios per stage when fill_seeds is on (default 10). Workers run them in parallel; fewer cores take longer, not another result."
+    },
+    "solved_stop": {
+     "type": "boolean",
+     "description": "Once one scenario solves the stage, the others stop solved_grace passes later (default false: faster, but which pass that is depends on timing, so results differ between machines)."
+    },
+    "drc_terms": {
+     "type": "boolean",
+     "description": "A stage of unconnected or half-routed nets takes its terminals from KiCad's unconnected items (default true)."
+    },
+    "hotspot_power": {
+     "type": "boolean",
+     "description": "A hotspot round also runs when only power pads are left off their plane (default true)."
+    },
+    "hotspot_power_pads": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "At most this many power pads are mapped per hotspot round (default 24)."
+    },
+    "repair": {
+     "type": "boolean",
+     "description": "When the best pass still fails, try the failed nets alone against the rest (default true)."
+    },
+    "rip_stage_nets": {
+     "type": "boolean",
+     "description": "The board's own copper of the stage's nets is ripped before the stage routes them (default true; the finish rounds: false)."
+    },
+    "solved_grace": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "shuffle_order": {
+     "type": "boolean",
+     "description": "Scenarios with a seed other than 1 start from a shuffled net order (default true)."
+    },
+    "via_spot_cost": {
+     "type": "number",
+     "minimum": 0,
+     "description": "Cost on one planned via spot (and its stub) next to every SMD pad of a net a later stage or the finish rounds still route, for this stage's nets; 0 turns it off (default 30)."
+    },
+    "hotspot_own_parts": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Hotspot rounds: how many of a blocked net's own small parts (pull-ups, series parts) to try turning or moving (default 3)."
+    },
+    "hotspot_move_tries": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Hotspot rounds: trial positions per part move (default 6)."
+    },
+    "feasibility": {
+     "type": "boolean",
+     "description": "Score each scenario also by how many nets of the later stages can no longer get through its copper (default true)."
+    },
+    "feasibility_max": {
+     "type": "integer",
+     "description": "How many later nets to check (default 80)."
+    },
+    "unlock": {
+     "type": "boolean",
+     "description": "Last resort of the unblock step: when loose copper and small parts don't explain why a net can't route alone, rip the locked copper of earlier stages in its way and route those nets again (default true)."
+    },
+    "unlock_max": {
+     "type": "integer",
+     "description": "At most this many earlier-stage nets ripped per stage (default 3)."
+    },
+    "unlock_buses": {
+     "type": "boolean",
+     "description": "Allow unlock to rip bus nets too (default false)."
+    },
+    "anneal_until": {
+     "type": "number",
+     "description": "Pin swaps and relocations fade out linearly and stop at this point: a fraction of the passes (<= 1) or a pass number (default 0.6). After it, plain PathFinder converges."
+    },
+    "hotspots": {
+     "type": "boolean",
+     "description": "After the stage, map where failed nets fail and what is in the way (power vias, vias, tracks, parts, competing routes), act on it (rip, keep new vias out of the corridor, move parts, keep same-side nets on their outer layer) and route only the nets involved again (default true). Replaces hotspot_retries."
+    },
+    "fill_seeds": {
+     "type": "boolean",
+     "description": "Add seeds until the stage has `scenarios` scenarios (default true). The count does not depend on --jobs, so a run gives the same result on any machine."
+    },
+    "impedance": {"type": "array", "items": {"type": "object", "required": ["nets"], "properties": {"nets": {"type": "string"}, "widths": {"type": "object", "additionalProperties": {"type": "number"}}, "gaps": {"type": "object", "additionalProperties": {"type": "number"}}}}, "description": "Controlled impedance: [{nets: regex, widths: {layer: mm}, gaps: {layer: mm}}]; the first rule that matches a net gives its track width (and pair gap) per layer."},
+    "layer_dirs": {
+     "type": "object",
+     "additionalProperties": {"enum": ["h", "v"]},
+     "description": "Preferred direction per layer, e.g. {\"In2.Cu\": \"h\", \"In5.Cu\": \"v\"}: steps across it cost more (layer_dir_cost)."
+    },
+    "layer_dir_cost": {
+     "type": "number",
+     "description": "Extra cost of a step across the preferred direction (default 0.5; diagonal steps half)."
+    },
+    "hotspot_renegotiate": {
+     "type": "boolean",
+     "description": "Route every signal net of the stage that runs through a hotspot window again together with the failed nets there (default true)."
+    },
+    "hotspot_renegotiate_max": {
+     "type": "number",
+     "description": "At most this many extra nets per hotspot round (default 40; 0 turns it off)."
+    },
+    "hotspot_margin": {
+     "type": "number",
+     "description": "Margin around a hotspot box for hotspot_renegotiate, mm (default 0.5)."
+    },
+    "escape_match": {
+     "type": "boolean",
+     "description": "Plan the escapes of a part's stage pins jointly, as a maximum matching of pins to spots (default true); false plans them one by one in net order."
+    },
+    "hotspot_escape_parts": {
+     "type": "boolean",
+     "description": "The hotspot map names movable parts whose pads cover every escape spot of a failed net's BGA ball, and the hotspot phase moves them until the ball has a spot (default true)."
+    },
+    "half_routed": {
+     "type": "boolean",
+     "description": "With nets.unrouted_only: a net that has copper but that KiCad still reports unconnected stays in the stage, joined piece to piece (default true)."
+    },
+    "hotspot_cut_margin": {
+     "type": "number",
+     "description": "The capacity cut across a hotspot reaches this far beyond its box on both ends, mm (default 2). The map and the report give, for the tightest cut, the tracks that must cross and the room for them."
+    },
+    "hotspot_rounds": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Hotspot rounds per stage (default 2); a round that doesn't score better ends them."
+    },
+    "hotspot_moves": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "Parts a hotspot round may try to move (default 4)."
+    },
+    "hotspot_move_max": {
+     "type": "number",
+     "minimum": 0,
+     "description": "How far a hotspot round may move a part, mm (default 1.7 x move_max)."
+    },
+    "via_keepout": {
+     "type": "array",
+     "description": "Corridors kept free of new vias of other nets: [{pts: [[x, y], ...], r: mm, nets: [nets allowed inside]}]. Set by the hotspot phase; may be given by hand.",
+     "items": {
+      "type": "object",
+      "properties": {
+       "pts": {
+        "type": "array"
+       },
+       "r": {
+        "type": "number"
+       },
+       "nets": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      },
+      "required": [
+       "pts"
+      ]
+     }
+    }
+   },
+   "additionalProperties": false
+  },
+  "stages": {
+   "type": "array",
+   "description": "advanced: explicit stages instead of buses/fanout"
+  },
+  "groups": {
+   "type": "array",
+   "description": "advanced: explicit swap groups for explicit stages"
+  },
+  "neckdown": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "required": [
+     "refs"
+    ],
+    "properties": {
+     "refs": {
+      "type": "string",
+      "description": "Regex (full match) of the parts whose courtyard is a neck-down region."
+     },
+     "width": {
+      "type": "number",
+      "description": "Largest track width inside the region, mm (default 0.1)."
+     },
+     "clearance": {
+      "type": "number",
+      "description": "Clearance inside the region, mm (default 0.1)."
+     },
+     "margin": {
+      "type": "number",
+      "minimum": 0,
+      "description": "The region reaches this far (mm) past the courtyard, for escapes boxed in right at its edge (default 0). The routed board gets a named rule area (no keep-outs) for it, which the custom rule refers to."
+     }
+    },
+    "additionalProperties": false
+   },
+   "description": "Neck-down regions: inside these parts' courtyards tracks of a wider netclass are narrowed and keep a smaller clearance, so they can pass between the balls. The routed project gets the same rule as a KiCad custom rule (.kicad_dru)."
+  },
+  "fab": {
+   "type": "object",
+   "description": "What the board house builds, some of it at extra cost. The router never uses more than this: no via in a pad when via_in_pad is off, and check flags config values below the minimums.",
+   "properties": {
+    "via": {
+     "type": "array",
+     "items": {
+      "type": "number"
+     },
+     "minItems": 2,
+     "maxItems": 2,
+     "description": "The via every stage places, [diameter, drill] mm. Default: the top-level via, else the project's Default netclass via, else [0.35, 0.2]."
+    },
+    "via_in_pad": {
+     "oneOf": [
+      {
+       "type": "boolean"
+      },
+      {
+       "enum": [
+        "none",
+        "bga",
+        "all"
+       ]
+      }
+     ],
+     "description": "Vias in pads (filled and capped, an extra fab option). false / none: never. bga (default): area-array parts per their escape rule. true / all: also the power and ground pads of passives."
+    },
+    "min_drill": {
+     "type": "number",
+     "description": "Smallest drill the fab builds at the price you want, mm."
+    },
+    "min_via": {
+     "type": "number",
+     "description": "Smallest via diameter, mm."
+    },
+    "min_annular": {
+     "type": "number",
+     "description": "Smallest annular ring ((diameter - drill) / 2), mm."
+    },
+    "min_track": {
+     "type": "number",
+     "description": "Narrowest track, mm (checked against bus widths and neck-down widths)."
+    },
+    "min_clearance": {
+     "type": "number",
+     "description": "Smallest copper clearance, mm (checked against neck-down clearances)."
+    }
+   },
+   "additionalProperties": false
+  },
+  "passive_via_in_pad": {
+   "anyOf": [{"type": "boolean"}, {"enum": ["all"]}],
+   "description": "Vias in the pads of parts that are not area arrays (decaps, passives). true: power and ground pads (their plane via goes in the pad first, then the radial spots around it); \"all\": every pad, signal pads too (a via straight down from a resistor under a BGA ball); false (default): none, the router keeps every via off these pads. Needs filled, capped vias in the fab spec."
+  },
+  "movable": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "refs (or regexes) the unblock step may move, whatever their pad count"
+  },
+  "move_max_pads": {
+   "type": "integer",
+   "minimum": 1,
+   "description": "parts with at most this many pads matching movable_refs may move (default 3)"
+  },
+  "move_max": {
+   "type": "number",
+   "exclusiveMinimum": 0,
+   "description": "largest part move, mm (default 1.5)"
+  },
+  "impedance": {"type": "array", "items": {"type": "object", "required": ["nets"], "properties": {"nets": {"type": "string"}, "widths": {"type": "object", "additionalProperties": {"type": "number"}}, "gaps": {"type": "object", "additionalProperties": {"type": "number"}}}}, "description": "controlled impedance rules for every stage (a stage key replaces them)"},
+  "align_grid": {
+   "type": "boolean",
+   "description": "move the window's lower-left corner (by less than a cell, outward) so the densest BGA's balls sit on routing cells (default true)"
+  },
+  "layer_dirs": {
+   "type": "object",
+   "additionalProperties": {"enum": ["h", "v"]},
+   "description": "preferred direction per layer for every stage (a stage's layer_dirs replaces it)"
+  },
+  "layer_dir_cost": {
+   "type": "number",
+   "description": "extra cost of a step across the preferred direction (default 0.5)"
+  },
+  "local": {
+   "description": "The local stage, right after the plane vias: nets whose pads all lie within span mm (default 8) and none on an area-array part are routed before the buses and fan-outs wrap their pads. Not locked: later stages may rip them and route them again. false: no local stage",
+   "oneOf": [
+    {"enum": ["auto", true, false]},
+    {"type": "object", "properties": {"span": {"type": "number", "exclusiveMinimum": 0}}}
+   ]
+  },
+  "net_layers": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    }
+   },
+   "description": "Board-wide layer limits, {net regex: [layers]}: they hold in every stage (hotspot re-routes and the finish rounds too). A stage's own net_layers may narrow them further. Use it for RF nets that must stay on the outer layers"
+  },
+  "astar_weight": {
+   "type": "number",
+   "minimum": 0,
+   "description": "Weight of the A* heuristic (default 1.5; 1 is exact, larger searches less). A stage may set its own."
+  },
+  "drop_dangling": {
+   "type": "boolean",
+   "minimum": 0,
+   "description": "After writing, drop the vias and tracks of this run that KiCad would call dangling (default true)."
+  },
+  "exit_lane": {
+   "type": "number",
+   "minimum": 0,
+   "description": "Length in mm of the lane kept free in front of each escape (default 1.0). A stage may set its own."
+  },
+  "margin": {
+   "type": "number",
+   "minimum": 0,
+   "description": "Extra mm kept from zone obstacles (default 0.01)."
+  },
+  "power_stub_max": {
+   "type": "number",
+   "minimum": 0,
+   "description": "Power tracks up to this length (mm) count as stubs another net may rip (default 3.0)."
+  },
+  "protect_width": {
+   "type": "number",
+   "minimum": 0,
+   "description": "Tracks this wide (mm) or wider stay when copper is relaxed for another net (default 0.2)."
+  },
+  "reuse_scenarios": {
+   "type": "boolean",
+   "minimum": 0,
+   "description": "Within a run, a scenario with the same inputs is not routed twice (default true)."
+  },
+  "via_spot_cost": {
+   "type": "number",
+   "minimum": 0,
+   "description": "Cost for a net to take a via spot kept for another net (default 30). A stage may set its own."
+  },
+  "fix_courtyards": {
+   "type": "boolean",
+   "description": "Before routing, parts whose courtyards overlap on the input board are nudged apart: the unlocked part of the pair with no copper on its pads (fewest pads first) takes the smallest offset up to 2 mm, a two-pad part may also turn by 90 degrees, that clears every courtyard and keeps the clearance. The moves are listed in the report (default true)"
+  },
+  "decap": {
+   "description": "The decoupling check after a run (report.md 'Decoupling', decap.json; also pcb-router decap-check): is every cap at the power pin it serves? false turns it off",
+   "oneOf": [
+    {"type": "boolean"},
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "enabled": {"type": "boolean"},
+      "max_mm": {"type": "number", "minimum": 0, "description": "a cap up to small_uf further than this from its pin is flagged, and a power pin with no such cap this close (default 3)"},
+      "bulk_mm": {"type": "number", "minimum": 0, "description": "a larger cap further than this gets a warning (default 8)"},
+      "small_uf": {"type": "number", "minimum": 0, "description": "caps up to this value (uF) are decoupling caps, larger ones bulk (default 1)"},
+      "cap_refs": {"type": "string", "description": "regex of capacitor references (default ^C[A-Z]*\\d+)"},
+      "ic_refs": {"type": "string", "description": "regex of the parts whose power pins need caps: ICs, oscillators, crystals (default ^(U|IC|OSC|Y|X)[A-Z]*\\d+)"},
+      "choke_refs": {"type": "string", "description": "regex of chokes and ferrites: a cap at one is reported, not flagged (default ^(L|FB)[A-Z]*\\d+)"},
+      "ground": {"type": "string", "description": "regex of ground nets (default GND, AGND, DGND, PGND, VSS ...)"},
+      "max_pads": {"type": "integer", "minimum": 1, "description": "parts with more pads (or BGA-style pad names) get no per-pin check (default 40)"},
+      "mirror_mm": {"type": "number", "minimum": 0, "description": "a cap this close to another supply's pin of the same part, and nearer to it than to its own pin, is flagged (default 1.5)"}
+     }
+    }
+   ]
+  },
+  "rotate": {
+   "type": "boolean",
+   "description": "moves may also turn small parts by 90 / 180 / 270 degrees (default false)"
+  },
+  "rotate_max_pads": {
+   "type": "integer",
+   "minimum": 1,
+   "description": "only parts with at most this many pads turn (default 4)"
+  },
+  "diagnose": {
+   "type": "boolean",
+   "description": "per-net diagnosis of what is left unconnected (default true)"
+  },
+  "warm_history": {
+   "type": "boolean",
+   "description": "Start each scenario from the congestion history of the last run (default false: on a test board it made a stage 2.5x slower without a better result)."
+  },
+  "placement": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "Where moved parts may go. A move may make the distance from each of the part's pads to the nearest other pad of its net grow by at most slack (decap_slack for capacitors on power nets); ground pads don't count. near rules bound the distance to another part.",
+   "properties": {
+    "slack": {
+     "type": "number",
+     "minimum": 0,
+     "description": "mm, default 1.5"
+    },
+    "decap_slack": {
+     "type": "number",
+     "minimum": 0,
+     "description": "mm, default 0.5"
+    },
+    "near": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "refs",
+       "to",
+       "max"
+      ],
+      "properties": {
+       "refs": {
+        "type": "string",
+        "description": "regex of the parts the rule holds for"
+       },
+       "to": {
+        "type": "string",
+        "description": "ref of the part they must stay near"
+       },
+       "max": {
+        "type": "number",
+        "description": "largest distance, mm, from any of their pads to the nearest pad of `to`"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "additionalProperties": false
+}

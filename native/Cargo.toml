@@ -1,0 +1,19 @@
+[package]
+name = "pcbroute-native"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Native kernels for pcb-router (grid A*, flood fill)"
+publish = false
+
+[lib]
+name = "pcbroute_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.25", features = ["extension-module", "abi3-py310"] }
+numpy = "0.25"
+
+[profile.release]
+lto = true
+codegen-units = 1

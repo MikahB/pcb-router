@@ -1,0 +1,103 @@
+import json, math
+from pcbroute.pairs import find_pairs
+from pcbroute.stage import Ctx
+
+
+def pad(ref, n, net, x, y, L='F.Cu', s=0.15):
+    return ({'ref': ref, 'n': n, 'net': net, 'x': x, 'y': y, 'side': L[0], 'th': False, 'layers': [L], 'fn': '', 'type': ''},
+            (L, {'k': 'poly', 'pts': [[x - s, y - s], [x + s, y - s], [x + s, y + s], [x - s, y + s]], 'net': net, 'ref': '%s.%s' % (ref, n)}))
+
+
+def setup(tmp_path, far_layer='F.Cu', obstacle=None):
+    pro = {'net_settings': {'classes': [{'name': 'Default', 'clearance': 0.1, 'track_width': 0.1},
+                                        {'name': 'DIFF', 'clearance': 0.12, 'track_width': 0.12, 'diff_pair_width': 0.12, 'diff_pair_gap': 0.15}],
+                            'netclass_patterns': [{'pattern': 'D_*', 'netclass': 'DIFF'}]},
+           'board': {'design_settings': {'rules': {'min_clearance': 0.1, 'min_hole_clearance': 0.2, 'min_hole_to_hole': 0.25,
+                                                   'min_copper_edge_clearance': 0.3}}}}
+    (tmp_path / 'b.kicad_pro').write_text(json.dumps(pro))
+    items = [pad('U1', '1', 'D_P', 5.0, 5.0), pad('U1', '2', 'D_N', 5.0, 5.5),
+             pad('J1', '1', 'D_P', 15.0, 9.0, far_layer), pad('J1', '2', 'D_N', 15.0, 9.5, far_layer)]
+    layers = ['F.Cu', 'In1.Cu', 'In2.Cu', 'B.Cu']
+    shapes = {L: [] for L in layers}
+    for p, (L, s) in items:
+        shapes[L].append(s)
+    if obstacle:
+        shapes['F.Cu'].append({'k': 'seg', 'a': obstacle[0], 'b': obstacle[1], 'r': 0.1, 'net': 'X', 'ref': 'trk'})
+    b = {'layers': layers, 'edge': [0, 0, 20, 14], 'outline': [[[0, 0], [20, 0], [20, 14], [0, 14]]],
+         'pads': [p for p, _ in items], 'shapes': shapes, 'zones': [], 'keepouts': [], 'footprints': [], 'unconnected': []}
+    (tmp_path / 'b.json').write_text(json.dumps(b))
+    cfg = {'board_json': str(tmp_path / 'b.json'), 'project': str(tmp_path / 'b.kicad_pro'), 'layers': ['F.Cu', 'B.Cu'],
+           'window': [0, 0, 20, 14], 'groups': []}
+    st = {'name': 't', 'nets': {'match': ['^D_']}, 'layers': ['F.Cu', 'B.Cu'], 'vias': 'all', 'pairs': 'auto', 'reserve': []}
+    return cfg, st
+
+
+def test_find_pairs():
+    assert find_pairs(['A_P', 'A_N', 'B+', 'B-', 'C_P'], 'auto') == [('A_P', 'A_N'), ('B+', 'B-')]
+    assert find_pairs(['X1', 'X2'], [['X1', 'X2']]) == [('X1', 'X2')]
+
+
+def test_pair_routed_together(tmp_path):
+    cfg, st = setup(tmp_path)
+    ctx = Ctx(cfg, st, [])
+    assert ctx.pairs_done == [['D_P', 'D_N']], ctx.pairs_failed
+    P = [s for s in ctx.out_stubs if s['net'] == 'D_P']; N = [s for s in ctx.out_stubs if s['net'] == 'D_N']
+    assert P and N and all(abs(s['w'] - 0.12) < 1e-9 for s in P + N)
+    # the gap holds along the tracks (centre spacing = w + gap)
+    from shapely.geometry import LineString
+    from shapely.ops import unary_union
+    gp = unary_union([LineString([s['a'], s['b']]) for s in P]); gn = unary_union([LineString([s['a'], s['b']]) for s in N])
+    assert gp.distance(gn) > 0.12 + 0.15 - 0.01
+    # no crossing at either end: the straight fan-ins from the pads to their track ends don't cross
+    def ends(g):
+        cs = [c for line in g.geoms for c in line.coords] if hasattr(g, 'geoms') else list(g.coords)
+        return cs[0], cs[-1]
+    (pa, pb), (na, nb) = ends(gp), ends(gn)
+    assert not LineString([(5.0, 5.0), pa]).intersects(LineString([(5.0, 5.5), na]))
+    assert not LineString([(15.0, 9.0), pb]).intersects(LineString([(15.0, 9.5), nb]))
+    # each pad is left to the router for its fan-in, toward the pair's own track
+    assert len(ctx.terms('D_P')) == 3 and len(ctx.terms('D_N')) == 3
+
+
+def test_pair_with_via_pair(tmp_path):
+    cfg, st = setup(tmp_path, far_layer='B.Cu')
+    ctx = Ctx(cfg, st, [])
+    assert ctx.pairs_done == [['D_P', 'D_N']], ctx.pairs_failed
+    vp = ctx.out_vias['D_P']; vn = ctx.out_vias['D_N']
+    assert len(vp) == len(vn) >= 1
+    assert math.dist(vp[0], vn[0]) >= 0.2 + 0.25 - 1e-6        # hole to hole
+
+
+def test_diagnose_names_the_blocking_copper(tmp_path):
+    from pcbroute.diagnose import diagnose
+    cfg, st = setup(tmp_path)
+    b = json.load(open(cfg['board_json']))
+    # net A from (2, 12) to (18, 12), a loose track of net X walls in the left pad
+    b['pads'] += [{'ref': 'R1', 'n': '1', 'net': 'A', 'x': 2.0, 'y': 12.0, 'side': 'F', 'th': False, 'layers': ['F.Cu'], 'fn': '', 'type': ''},
+                  {'ref': 'R2', 'n': '1', 'net': 'A', 'x': 18.0, 'y': 12.0, 'side': 'F', 'th': False, 'layers': ['F.Cu'], 'fn': '', 'type': ''}]
+    for x, y in ((2.0, 12.0), (18.0, 12.0)):
+        b['shapes']['F.Cu'].append({'k': 'poly', 'pts': [[x - .15, y - .15], [x + .15, y - .15], [x + .15, y + .15], [x - .15, y + .15]],
+                                    'net': 'A', 'ref': 'R%d.1' % (1 if x < 10 else 2)})
+    for a, c in (([1, 11], [3, 11]), ([3, 11], [3, 13.5]), ([3, 13.5], [1, 13.5]), ([1, 13.5], [1, 11])):
+        b['shapes']['F.Cu'].append({'k': 'seg', 'a': a, 'b': c, 'r': 0.06, 'net': 'X', 'ref': 'trk'})
+    b['pads'] += [{'ref': 'R3', 'n': '1', 'net': 'X', 'x': 1.0, 'y': 11.0, 'side': 'F', 'th': False, 'layers': ['F.Cu'], 'fn': '', 'type': ''},
+                  {'ref': 'R4', 'n': '1', 'net': 'X', 'x': 1.0, 'y': 13.5, 'side': 'F', 'th': False, 'layers': ['F.Cu'], 'fn': '', 'type': ''}]
+    b['unconnected'] = [{'net': 'A', 'items': [{'k': 'pad', 'ref': 'R1', 'n': '1', 'x': 2.0, 'y': 12.0},
+                                               {'k': 'pad', 'ref': 'R2', 'n': '1', 'x': 18.0, 'y': 12.0}]}]
+    json.dump(b, open(cfg['board_json'], 'w'))
+    st = dict(st, layers=['F.Cu'], vias='none', pairs=None)
+    cfg['layers'] = ['F.Cu']
+    res = diagnose(cfg, st, ['A'], str(tmp_path / 'diag'), lg=lambda *a: None)
+    assert [r['reason'] for r in res] == ['copper'] and 'X' in res[0]['detail']
+    assert (tmp_path / 'diag').exists() and res[0]['image'].endswith('.png')
+
+
+def test_hole_to_hole_applies_to_the_same_net(tmp_path):
+    cfg, st = setup(tmp_path)
+    ctx = Ctx(cfg, dict(st, pairs=None), [])
+    m = ctx.m
+    assert m.via_ok(10.0, 3.0, 'D_P')
+    m.add_route('D_P', [], [(10.0, 3.0)])
+    assert not m.via_ok(10.3, 3.0, 'D_P')            # holes 0.1 mm apart, rule 0.25
+    assert m.via_ok(10.5, 3.0, 'D_P')                # 0.3 mm apart
+    assert not m.via_free('D_P')[m.fi(10.3, 3.0)]

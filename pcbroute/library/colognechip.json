@@ -1,0 +1,12 @@
+{
+  "name": "colognechip-gatemate",
+  "vendor": "Cologne Chip",
+  "families": ["GateMate"],
+  "source": "Pin names of KiCad's FPGA_CologneChip_GateMate symbol: [<function>/]IO_<bank>_<A|B><number>",
+  "detect": "(^|/)IO_[NSEW][A-C]_[AB]\\d+",
+  "bank": "(?:^|/)IO_([NSEW][A-C])_[AB]\\d+",
+  "clock": "^CLK\\d/",
+  "power": ["^VDD_[NSEW][A-C]$", "^VDD(_.*)?$", "^GND$"],
+  "notes": "Banks NA..WC each have their own VDD_<bank>.",
+  "footprints": []
+}

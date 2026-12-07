@@ -1,0 +1,12 @@
+{
+  "name": "intel-max10",
+  "vendor": "Intel (Altera)",
+  "families": ["MAX 10"],
+  "source": "Pin names of KiCad's FPGA_Altera_MAX10 symbols: PIN_<number>[/<function>]",
+  "detect": "^PIN_\\d+",
+  "bank": null,
+  "clock": "(^|/)CLK\\d+[np]$",
+  "power": ["^VCCIO\\d+[AB]?$", "^VCCA\\d*$", "^VCC(_ONE)?$", "^GND$"],
+  "notes": "The pin name has no bank: give the bank pins with pins.bank or a flexible group's pins regex, from the pinout file.",
+  "footprints": []
+}

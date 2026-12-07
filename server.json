@@ -1,0 +1,44 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.embeddedci-com/pcb-router",
+  "title": "pcb-router",
+  "description": "Agent-driven layout loop for KiCad: BGA escapes, FPGA pin swaps, buses, checked by KiCad DRC.",
+  "version": "0.1.0a1",
+  "websiteUrl": "https://github.com/embeddedci-com/pcb-router",
+  "repository": {
+    "url": "https://github.com/embeddedci-com/pcb-router",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "pcb-router",
+      "version": "0.1.0a1",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp",
+          "description": "Run the MCP server (stdio).",
+          "isRequired": true
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "KICAD_PYTHON",
+          "description": "KiCad 10's python (with pcbnew), when KiCad is not installed in its usual place.",
+          "isRequired": false
+        },
+        {
+          "name": "KICAD_CLI",
+          "description": "KiCad 10's kicad-cli, when KiCad is not installed in its usual place.",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

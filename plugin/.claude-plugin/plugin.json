@@ -1,0 +1,39 @@
+{
+  "name": "pcb-router",
+  "version": "0.1.0-alpha.1",
+  "description": "An agent-driven layout loop for KiCad boards: Claude writes the route.json with you, runs pcb-router (BGA escapes, a bus between two BGAs with FPGA pin swaps, plane vias, finish rounds), reads why nets are open, changes the config or a copy of the board, and reruns, with every change checked by KiCad's DRC. Needs KiCad 10.",
+  "author": {
+    "name": "EmbeddedCI",
+    "email": "hello@embeddedci.com",
+    "url": "https://www.embeddedci.com"
+  },
+  "homepage": "https://github.com/embeddedci-com/pcb-router#readme",
+  "repository": "https://github.com/embeddedci-com/pcb-router",
+  "license": "Apache-2.0",
+  "keywords": ["pcb", "kicad", "autorouter", "routing", "bga", "fpga", "pin-swap"],
+  "userConfig": {
+    "kicad_python": {
+      "type": "string",
+      "title": "KiCad python",
+      "description": "Leave empty to use KiCad 10 where it installs. Set it to KiCad's python (the one that can import pcbnew) when KiCad is somewhere else.",
+      "required": false,
+      "default": ""
+    },
+    "kicad_cli": {
+      "type": "string",
+      "title": "kicad-cli",
+      "description": "Leave empty to use KiCad 10's kicad-cli where it installs. Set it when KiCad is somewhere else.",
+      "required": false,
+      "default": ""
+    }
+  },
+  "mcpServers": {
+    "pcb-router": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/pcb-router-mcp",
+      "env": {
+        "KICAD_PYTHON": "${user_config.kicad_python}",
+        "KICAD_CLI": "${user_config.kicad_cli}"
+      }
+    }
+  }
+}

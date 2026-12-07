@@ -1,0 +1,19 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pcb-router-native"
+version = "0.1.0"
+description = "Optional native kernels for pcb-router (grid A* and flood fill, in Rust)"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26"]
+classifiers = ["Programming Language :: Rust", "Programming Language :: Python :: Implementation :: CPython"]
+
+[project.urls]
+Homepage = "https://github.com/embeddedci-com/pcb-router"
+
+[tool.maturin]
+module-name = "pcbroute_native"
+features = ["pyo3/extension-module"]

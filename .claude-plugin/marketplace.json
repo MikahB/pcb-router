@@ -1,0 +1,18 @@
+{
+  "name": "pcb-router",
+  "owner": {
+    "name": "EmbeddedCI",
+    "email": "hello@embeddedci.com"
+  },
+  "metadata": {
+    "description": "pcb-router for Claude: an agent-driven layout loop for KiCad boards (BGA escapes, buses with FPGA pin swaps, board changes between runs), every round checked by KiCad's DRC."
+  },
+  "plugins": [
+    {
+      "name": "pcb-router",
+      "source": "./plugin",
+      "description": "The agent-driven layout loop for KiCad: pcb-router's MCP server and the skill that drives it. Needs KiCad 10.",
+      "category": "development"
+    }
+  ]
+}

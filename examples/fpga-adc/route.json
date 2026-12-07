@@ -1,0 +1,19 @@
+{
+  "comment": "Example: an Artix-7 (U1, 0.8 mm) and a 144-ball converter (U2) with a 20-net bus between them on In2/In5. Bank 34 of the FPGA may swap pins; clock nets only on clock-capable pins.",
+  "board": "board.kicad_pcb",
+  "project": "board.kicad_pro",
+  "out": "route-out",
+  "layers": {"signal": ["F.Cu", "In2.Cu", "In5.Cu", "B.Cu"], "bus": ["In2.Cu", "In5.Cu"]},
+  "parts": {
+    "U1": {
+      "escape": {"via_in_pad": true, "dogbone": "diag"},
+      "flexible": [
+        {"name": "bank34", "pins": "^IO_.*_34$", "nets": ["bus:main"], "allow": {"CLK_P$|CLK_N$": "MRCC|SRCC"}}
+      ]
+    },
+    "U2": {"escape": {"via_in_pad": false, "dogbone": "diag", "sides": ["F"]}}
+  },
+  "buses": [{"name": "main", "between": ["U1", "U2"], "width": 0.1}],
+  "fanout": "auto",
+  "finish": {"rounds": 3, "pairs": "auto"}
+}

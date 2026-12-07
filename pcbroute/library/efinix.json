@@ -1,0 +1,12 @@
+{
+  "name": "efinix-trion",
+  "vendor": "Efinix",
+  "families": ["Trion"],
+  "source": "Pin names of KiCad's FPGA_Efinix_Trion symbols: GPIO<side>_<number>[_<function>]",
+  "detect": "^GPIO[LRTB]_",
+  "bank": null,
+  "clock": "_CLK\\d+|_PLLIN",
+  "power": ["^VCC$", "^VCCIO\\d[A-E](_\\d[A-E])?$", "^VCCA_", "^GND$"],
+  "notes": "The name gives the side, but a side holds several banks with their own VCCIO (1A..1E): give the bank pins with pins.bank or a flexible group's pins regex, from the pinout file.",
+  "footprints": []
+}

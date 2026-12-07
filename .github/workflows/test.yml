@@ -1,0 +1,39 @@
+name: test
+# Manual only (Actions tab or `gh workflow run`); run the tests locally otherwise.
+on:
+  workflow_dispatch:
+  workflow_call:      # publish.yml runs it on the release tag
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e '.[test]'
+      # the unit tests need no KiCad; the ones that do skip themselves
+      - run: pytest -q
+      - run: pcb-router --version
+  # The example board routed end to end with KiCad 10 (extract, route, apply, kicad-cli DRC). KiCad 8/9 and
+  # Windows are not tested here.
+  kicad-e2e:
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:10.0
+      options: --user root
+    env:
+      KICAD_PYTHON: /usr/bin/python3
+      KICAD_CLI: /usr/bin/kicad-cli
+      PCB_ROUTER_E2E: '1'
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update -qq && apt-get install -y -qq python3-venv python3-pip >/dev/null
+          python3 -m venv --system-site-packages /opt/venv
+          /opt/venv/bin/pip install -q -e '.[test]'
+      - run: /opt/venv/bin/python -m pytest -q tests/test_example.py tests/test_newuser.py

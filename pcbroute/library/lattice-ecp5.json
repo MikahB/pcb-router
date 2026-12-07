@@ -1,0 +1,14 @@
+{
+  "name": "lattice-ecp5",
+  "vendor": "Lattice",
+  "families": ["ECP5", "ECP5-5G"],
+  "source": "Pin names of KiCad's FPGA_Lattice symbols (LFE5U*): P<side><number><A-D>",
+  "detect": "^P[LRTB]\\d+[A-D]$",
+  "bank": null,
+  "clock": null,
+  "power": ["^VCC$", "^VCCAUX$", "^VCCIO\\d+$", "^GND$"],
+  "notes": "The pin name gives the side, not the bank: a side holds two banks with their own VCCIO, and the clock inputs (PCLK) are not in the name. Give the bank pins with pins.bank or a flexible group's pins regex, and clock rules with pins.clock, from the pinout file.",
+  "footprints": [
+    {"match": "Lattice_caBGA-(381|756)_.*_P0\\.8mm", "pitch": 0.8, "escape": {"via_in_pad": false, "dogbone": "diag"}}
+  ]
+}

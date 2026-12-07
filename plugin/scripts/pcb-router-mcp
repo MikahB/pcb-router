@@ -1,0 +1,86 @@
+#!/bin/sh
+# Starts the pcb-router MCP server (`pcb-router-mcp`) with uvx, for Claude Code. Without uv it installs a
+# private copy into the plugin's data folder first (no sudo, shell profile untouched); uv then
+# fetches its own Python.
+# stdout is the MCP stream: everything else goes to stderr.
+#
+# SPEC is one exact pcb-router release per plugin release (bumped here, in scripts/pcb-router-mcp.cmd and in
+# .claude-plugin/plugin.json; scripts/check_release.py keeps them equal to pyproject.toml). pcb-router needs KiCad 10 on this
+# computer; the server says so if it is missing.
+# The private uv is one pinned uv release, checked against its SHA-256 before it is unpacked.
+SPEC='pcb-router==0.1.0a1'
+UV_VERSION='0.13.6'
+
+# An app started from the Dock or Start menu gets a minimal PATH without the folders the uv
+# installer and Homebrew use, so look there too.
+PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
+export PATH
+
+if command -v uvx >/dev/null 2>&1; then
+  exec uvx --python 3.12 --from "$SPEC" pcb-router-mcp
+fi
+
+DATA="${CLAUDE_PLUGIN_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/pcb-router-mcp}"
+UV_DIR="$DATA/uv"
+
+fail() {
+  echo "pcb-router: $1. Install uv yourself: https://docs.astral.sh/uv/getting-started/installation/" >&2
+  exit 1
+}
+
+if [ ! -x "$UV_DIR/uvx" ]; then
+  # The uv release archive for this machine and its SHA-256 (from the release's .sha256 files).
+  # Linux uses the static musl build, which runs on any distribution.
+  case "$(uname -s)/$(uname -m)" in
+    Darwin/arm64)
+      UV_TARGET=aarch64-apple-darwin
+      UV_SHA256=60fbd5c8a1ed681845eea28d9d622fcde03c51e91a43465b64a1e17db1ed3472 ;;
+    Darwin/x86_64)
+      UV_TARGET=x86_64-apple-darwin
+      UV_SHA256=63ba17fdda55ad1a230d4b37fc6017ffa10c23688c83818bd3bfdf914c652a02 ;;
+    Linux/x86_64|Linux/amd64)
+      UV_TARGET=x86_64-unknown-linux-musl
+      UV_SHA256=5d61f26b6c7213779eda90edc6971ea6b0b796bfb8d49a574c8ad69b59838548 ;;
+    Linux/aarch64|Linux/arm64)
+      UV_TARGET=aarch64-unknown-linux-musl
+      UV_SHA256=819692e404d23e5aae6bc44c0e260f1f5492fd1910ab4693b2c650f926dbe800 ;;
+    *)
+      fail "uv not found on PATH and no private copy for $(uname -s) $(uname -m)" ;;
+  esac
+  URL="https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$UV_TARGET.tar.gz"
+
+  echo "pcb-router: uv not found on PATH, installing uv $UV_VERSION in $UV_DIR" >&2
+  TMP="$UV_DIR.tmp.$$"
+  rm -rf "$TMP"
+  mkdir -p "$TMP" || exit 1
+  ARCHIVE="$TMP/uv.tar.gz"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL -o "$ARCHIVE" "$URL" >&2
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$ARCHIVE" "$URL" >&2
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    GOT=$(sha256sum "$ARCHIVE" 2>/dev/null | cut -d' ' -f1)
+  else
+    GOT=$(shasum -a 256 "$ARCHIVE" 2>/dev/null | cut -d' ' -f1)
+  fi
+  if [ ! -s "$ARCHIVE" ]; then
+    rm -rf "$TMP"
+    fail "could not download $URL"
+  fi
+  if [ "$GOT" != "$UV_SHA256" ]; then
+    rm -rf "$TMP"
+    fail "$URL has SHA-256 ${GOT:-unknown}, expected $UV_SHA256; not installing it"
+  fi
+  tar -xzf "$ARCHIVE" -C "$TMP" --strip-components=1 >&2
+  rm -f "$ARCHIVE"
+  if [ -x "$TMP/uvx" ]; then
+    # Another session may have finished first; either copy works.
+    mv "$TMP" "$UV_DIR" 2>/dev/null || rm -rf "$TMP"
+  else
+    rm -rf "$TMP"
+    fail "could not unpack uv"
+  fi
+fi
+
+exec "$UV_DIR/uvx" --python 3.12 --from "$SPEC" pcb-router-mcp

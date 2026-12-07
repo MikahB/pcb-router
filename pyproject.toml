@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pcb-router"
+# The release tag is v<version> (scripts/check_release.py checks it, with server.json and the CHANGELOG).
+version = "0.1.0a1"
+description = "Agent-driven layout loop for KiCad: BGA escapes, buses with FPGA pin swaps, KiCad DRC checked"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "EmbeddedCI" }]
+requires-python = ">=3.10"
+keywords = ["kicad", "pcb", "autorouter", "routing", "bga", "fpga", "eda", "mcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Manufacturing",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+]
+# mcp: the MCP server (`pcb-router mcp`); small next to numba and scipy, and a plain dependency so that
+# `uvx pcb-router-mcp` and the MCP registry need no extra
+dependencies = ["numpy>=1.26", "scipy>=1.11", "shapely>=2.0", "numba>=0.59", "matplotlib>=3.8", "jsonschema>=4", "mcp>=1.12,<2"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+native = ["pcb-router-native>=0.1.0"]   # optional Rust search kernels (native/): about 2x on the A* searches
+dev = ["pytest>=8", "build>=1", "twine>=5"]
+
+[project.scripts]
+pcb-router = "pcbroute.__main__:main"
+pcb-router-mcp = "pcbroute.mcp_server:main"      # the same as `pcb-router mcp`
+
+[project.urls]
+Homepage = "https://github.com/embeddedci-com/pcb-router"
+Documentation = "https://github.com/embeddedci-com/pcb-router/blob/main/pcbroute/docs/config.md"
+Changelog = "https://github.com/embeddedci-com/pcb-router/blob/main/CHANGELOG.md"
+Issues = "https://github.com/embeddedci-com/pcb-router/issues"
+
+[tool.setuptools]
+# the data folders are listed as (namespace) packages so setuptools ships them without warnings
+packages = ["pcbroute", "pcbroute.docs", "pcbroute.library", "pcbroute.schema"]
+
+[tool.setuptools.package-data]
+"pcbroute.docs" = ["*.md"]
+"pcbroute.library" = ["*.json"]
+"pcbroute.schema" = ["*.json"]

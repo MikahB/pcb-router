@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pcb-router pin-name library file (one vendor or family)",
+  "type": "object",
+  "required": ["name", "vendor", "families", "source", "detect", "bank", "clock", "power"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "unique id; a later file with the same name replaces this one"},
+    "vendor": {"type": "string"},
+    "families": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "source": {"type": "string", "description": "where the naming was checked (symbol library, datasheet, user guide)"},
+    "detect": {"type": "string", "format": "regex", "description": "regex on pin functions: a part with at least 2 matching pins (the most matches wins) is of this family"},
+    "bank": {"type": ["string", "null"], "format": "regex", "description": "regex on pin functions whose first group is the I/O bank; null when the name has no bank"},
+    "clock": {"type": ["string", "null"], "format": "regex", "description": "regex on pin functions of clock-capable pins"},
+    "power": {"type": "array", "items": {"type": "string", "format": "regex"}, "description": "regexes on pin functions of power and ground pins: their nets go to planes"},
+    "notes": {"type": "string"},
+    "footprints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["match"],
+        "additionalProperties": false,
+        "properties": {
+          "match": {"type": "string", "format": "regex", "description": "regex on the footprint id (library:name)"},
+          "pitch": {"type": "number", "exclusiveMinimum": 0},
+          "escape": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "via_in_pad": {"type": "boolean"},
+              "dogbone": {"enum": ["diag", "radial"]},
+              "min_ring": {"type": "integer", "minimum": 1}
+            }
+          },
+          "note": {"type": "string"}
+        }
+      }
+    }
+  }
+}

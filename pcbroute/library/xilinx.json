@@ -1,0 +1,17 @@
+{
+  "name": "xilinx",
+  "vendor": "AMD Xilinx",
+  "families": ["Spartan-6", "Spartan-7", "Artix-7", "Kintex-7", "Virtex-7", "Zynq-7000", "UltraScale (GC pins)"],
+  "source": "Pin names of KiCad's FPGA_Xilinx_* symbols (UG475 naming: IO_L<pair><P|N>_<functions>_<bank>)",
+  "detect": "^IO_L\\d+[PN]_",
+  "bank": "^IO_.*_(\\d+)$",
+  "clock": "MRCC|SRCC|GC",
+  "power": ["^VCCINT$", "^VCCAUX(_IO.*)?$", "^VCCO_\\d+$", "^VCCBRAM$", "^VCCADC(_\\d+)?$", "^VCCBATT(_\\d+)?$",
+            "^MGTAV(CC|TT)", "^GND(ADC)?(_\\d+)?$"],
+  "notes": "One bank shares one VCCO: a flexible group is one bank. MRCC/SRCC (7-series), GCLK (Spartan-6) and GC (UltraScale) pins are clock capable.",
+  "footprints": [
+    {"match": "Xilinx_CPG23[68]$", "pitch": 0.5, "escape": {"via_in_pad": true, "dogbone": "diag"}},
+    {"match": "Xilinx_(CSG32[45]|CLG225|CLG400|CLG484_CLG485|SBG485)$", "pitch": 0.8, "escape": {"via_in_pad": false, "dogbone": "diag"}},
+    {"match": "Xilinx_(FTG256|FGG484|FBG484|FFG676)$", "pitch": 1.0, "escape": {"via_in_pad": false, "dogbone": "diag"}}
+  ]
+}
