@@ -21,6 +21,20 @@ pcb-router plan board.kicad_pcb --inner In2.Cu,In5.Cu -o route.json
 
 `route.json` is the starter config made from the same facts.
 
+For an FPGA with a constraints file, let the tool write the pin-swap groups instead of the model:
+
+```
+pcb-router fpga-groups --pinout xc7a35tcsg325pkg.txt --xdc pins.xdc --board board.kicad_pcb \
+    --write route.json --report groups.md
+```
+
+It reads the vendor's package file (AMD/Xilinx `pkg.txt`) and the XDC and fixes clock inputs,
+transceiver, configuration and VREF pins and differential pairs, with the reason for each in
+`groups.md` ([config.md](config.md), "flexible pins from the XDC and the package file"). The model's job is
+then to review `groups.md` with the designer and add what only they know: `--critical` for
+timing-critical nets, and the bus layers. Intel and Lattice package files are not read yet: there the
+model writes the groups as in step 2.
+
 ## 2. Ask
 
 Give the model `facts.json`, the starter `route.json`, [config.md](config.md), and whatever
@@ -31,7 +45,7 @@ schematic. A prompt that works:
 > in facts.json and a starter config is route.json.
 > 1. Keep the buses the starter found that are real buses (data/address/control between two
 >    chips). Drop pairs that only share a few control lines.
-> 2. For each FPGA bank a bus uses, make a flexible group. Mark as `fixed`:
+> 2. If route.json has no flexible groups from `pcb-router fpga-groups` yet, for each FPGA bank a bus uses, make a flexible group. Mark as `fixed`:
 >    - clock inputs (MRCC/SRCC pins carrying a clock);
 >    - configuration and mode pins, and pins named in the notes below;
 >    - pins whose net must stay for other reasons.
@@ -57,8 +71,9 @@ pcb-router run route.json --jobs 12
 Read `route-out/report.md` and look at the PNGs and the output board. Its "Not finished" section
 says, per net, why it is still open and what to change in the config; give that section and its
 pictures back to the model for the next version of the config. `route-out/assign.json` is the
-new pin map. Have the same model (or a script) carry it into the schematic and the constraints file,
-then run your own ERC/DRC.
+new pin map. `pcb-router sync` carries it into the schematic and the constraints file (`--xdc`), and with
+`--pinout` checks the new constraints against the package first; then run Vivado's pin check and your own
+ERC/DRC.
 
 ## What to keep
 

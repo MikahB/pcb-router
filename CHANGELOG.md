@@ -54,6 +54,19 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 - `decap`: `limits` per supply and value, and a cap at a choke or ferrite that is far from its IC pin is now
   a warning (`at_choke: "note"` for the old behaviour).
 - `zones[].pad_connection`.
+- FPGA pins from the constraints file: `pcb-router fpga-groups` reads the FPGA vendor's package pinout file
+  (AMD/Xilinx `<device><package>pkg.txt`, 7-series and UltraScale), the XDC and the board, and writes the
+  route.json pin-swap groups (`parts.<ref>.flexible`): one group per I/O bank and I/O standard, with clock
+  inputs on clock-capable pins, transceiver and reference-clock pins, the configuration pins of the
+  XDC's `CONFIG_MODE`, VREF pins a bank needs, differential pairs and `--critical` nets fixed, and the
+  reason for every port (`--report`). `--write` merges them into route.json. `fpga-pins` shows what was
+  read from a package file. Intel and Lattice package files are planned.
+- `pcb-router fpga-check`: pin constraints against the package file before Vivado (every port on a real
+  ball, one VCCO per bank, HR/HP standards, VREF, clocks on clock-capable pins, pairs intact,
+  configuration pins untouched; with `--before`, every move within its bank).
+- `sync --pinout`: the updated XDC is checked against the package file, and nothing is written when the
+  check fails.
+- MCP tools `fpga_pinout`, `fpga_swap_groups`, `fpga_pin_check`; `sync` takes `pinout`.
 
 ## 0.1.0a1
 
