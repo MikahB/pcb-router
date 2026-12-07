@@ -87,3 +87,39 @@ def test_courtyard_fixer_keeps_the_gap_when_there_is_room():
     b['footprints'].append({'ref': 'U2', 'x': 5.0, 'y': 10.0, 'rot': 0, 'side': 'F', 'crtyd': [4.0, 8.0, 6.9, 12.0], 'locked': True})
     mv = courtyard.moves(b, [('J1', 'R1')], gap=0.5, rotate=False)
     assert mv and mv[0]['ref'] == 'R1'
+
+
+# --- mating clearance ------------------------------------------------------------------------------------------------
+
+def test_tall_parts_next_to_a_ufl(tmp_path):
+    step = tmp_path / 'tall.step'
+    step.write_text("ISO-10303-21;\nDATA;\n#1=CARTESIAN_POINT('',(-1.,-1.,0.));\n#2=CARTESIAN_POINT('',(1.,1.,2.5));\nENDSEC;\n")
+    wrl = tmp_path / 'low.wrl'
+    wrl.write_text('#VRML V2.0 utf8\nShape { geometry IndexedFaceSet { coord Coordinate { point [ -0.2 -0.2 0, 0.2 0.2 0.12 ] } } }\n')
+    f = facts(board=str(tmp_path / 'b.kicad_pcb'), footprints=[
+        fp('J5', 10, 5, value='U.FL', fpid='lib:U.FL_Hirose'),
+        fp('L1', 12, 5, models=[{'file': '${KIPRJMOD}/tall.step', 'offset': [0, 0, 0], 'scale': [1, 1, 1], 'rotate': [0, 0, 0]}]),
+        fp('C1', 10, 7, models=[{'file': '${KIPRJMOD}/low.wrl', 'offset': [0, 0, 0], 'scale': [1, 1, 1], 'rotate': [0, 0, 0]}]),
+        fp('U1', 8, 5, fields={'Height': '1.6 mm'}),
+        fp('Q1', 10, 3.2, models=[{'file': 'x/SOT-23_H1.2.step'}]),
+        fp('T1', 10.5, 7),                                                  # unknown
+        fp('FID1', 9, 6.5, fpid='Fiducial:Fiducial_1mm'),                   # flat, skipped
+        fp('L9', 16, 5, fields={'Height': '3'})])                           # tall but far
+    res = run(f, mating={})
+    assert sorted(t[1] for t in res['mating']['tall']) == ['L1', 'Q1', 'U1']
+    assert res['mating']['heights']['L1'] == (2.5, '3D model')
+    assert res['mating']['heights']['C1'][0] == pytest.approx(0.3048, abs=1e-3)       # VRML: 0.1 inch units
+    assert res['mating']['unknown'] == [['J5', 'T1']]
+    assert all(x['severity'] == 'error' for x in only(res, 'mating') if 'tall' in x['text'])
+
+
+def test_model_rotation_and_paths(tmp_path):
+    step = tmp_path / 'm.step'
+    step.write_text("#1=CARTESIAN_POINT('',(0.,-3.,0.));\n#2=CARTESIAN_POINT('',(1.,3.,1.));\n")
+    m = {'file': str(tmp_path / 'm.wrl'), 'offset': [0, 0, 0.5], 'scale': [1, 1, 1], 'rotate': [90, 0, 0]}
+    assert Q.resolve_model(m['file']) == str(step)                          # .wrl asked, .step there
+    assert Q.model_height(m) == pytest.approx(3.5)                          # turned on its side: y becomes height
+    assert Q.resolve_model('${NO_SUCH_VAR}/x.step') is None
+    box = tmp_path / 'box.wrl'
+    box.write_text('#VRML V2.0 utf8\nTransform { translation 0 0 0.6339 children Shape { geometry Box { size 1.5 1.5 1.2677 } } }\n')
+    assert Q.model_height({'file': str(box)}) == pytest.approx(3.22, abs=0.01)     # Box primitives (0.1 inch units)

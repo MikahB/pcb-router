@@ -29,7 +29,7 @@ DIFF_PAIRS = {'pairs': 'auto', 'suffixes': None, 'gap_tol': 0.03, 'width_tol': 0
               'max_uncoupled': 3.0, 'step': 0.1, 'per_class': {}}
 GATE = {'fail_on': ['shorting_items', 'tracks_crossing', 'track_dangling', 'via_dangling', 'clearance',
                     'hole_clearance', 'copper_edge_clearance', 'hole_to_hole'], 'unconnected': False, 'exit_code': 3}
-DEFAULTS = {'silk': SILK, 'courtyard': COURTYARD}
+DEFAULTS = {'silk': SILK, 'courtyard': COURTYARD, 'mating': MATING}
 
 KICAD_MODELS = ['/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels', '/usr/share/kicad/3dmodels',
                 '/usr/local/share/kicad/3dmodels', r'C:\Program Files\KiCad\share\kicad\3dmodels']
@@ -165,3 +165,153 @@ def check_courtyard(facts, C, out):
                     res['close'].append(list(pr))
                     _flag(out, 'courtyard', 'warning', '%s and %s: courtyards %.2f mm apart, the minimum is %.2f mm' % (
                         pr + (d, gap)), (at.x, at.y), refs=list(pr))
+
+
+# --- mating clearance -----------------------------------------------------------------------------------------------
+
+def _num(s):
+    m = re.search(r'(\d+(?:\.\d+)?)\s*(mm|mil|in)?', str(s))
+    if not m:
+        return None
+    v = float(m.group(1))
+    return v * 0.0254 if m.group(2) == 'mil' else v * 25.4 if m.group(2) == 'in' else v
+
+
+def resolve_model(path, board=None, dirs=()):
+    """a 3D model's file on disk (KiCad's ${VAR} paths, the other of .step/.wrl), or None"""
+    def sub(m):
+        v = m.group(1)
+        if v == 'KIPRJMOD' and board:
+            return os.path.dirname(board)
+        if os.environ.get(v):
+            return os.environ[v]
+        if re.fullmatch(r'KICAD\d*_3DMODEL_DIR|KISYS3DMOD', v):
+            for d in list(dirs) + KICAD_MODELS:
+                if os.path.isdir(d):
+                    return d
+        return m.group(0)
+    p = re.sub(r'\$\{(\w+)\}', sub, path)
+    if not os.path.isabs(p) and board:
+        p = os.path.join(os.path.dirname(board), p)
+    stem, ext = os.path.splitext(p)
+    for c in [p] + [stem + e for e in ('.step', '.stp', '.STEP', '.wrl', '.WRL') if e.lower() != ext.lower()]:
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+_STEP_PT = re.compile(r"CARTESIAN_POINT\s*\(\s*'[^']*'\s*,\s*\(\s*([-\d.Ee+]+)\s*,\s*([-\d.Ee+]+)\s*,\s*([-\d.Ee+]+)\s*\)")
+
+
+@functools.lru_cache(maxsize=512)
+def model_box(path):
+    """[(x0, y0, z0), (x1, y1, z1)] of a STEP or VRML model in mm, or None"""
+    try:
+        txt = open(path, 'r', errors='ignore').read()
+    except OSError:
+        return None
+    if path.lower().endswith(('.step', '.stp')):
+        pts = np.array([[float(v) for v in m] for m in _STEP_PT.findall(txt)], float)
+        unit = 25.4 if re.search(r"CONVERSION_BASED_UNIT\s*\(\s*'INCH'", txt) else 1.0
+    else:
+        nums = []
+        for blk in re.findall(r'point\s*\[([^\]]*)\]', txt):
+            nums += [float(v) for v in re.findall(r'[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?', blk)]
+        pts = np.array(nums[:len(nums) // 3 * 3], float).reshape(-1, 3)
+        if not len(pts):                # primitives: Box { size } placed by the Transform's translation before it
+            F = r'([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)'
+            tr = [0.0, 0.0, 0.0]; bx = []
+            for m in re.finditer(r'translation\s+%s\s+%s\s+%s|Box\s*\{\s*size\s+%s\s+%s\s+%s' % ((F,) * 6), txt):
+                if m.group(1) is not None:
+                    tr = [float(m.group(k)) for k in (1, 2, 3)]
+                else:
+                    h = [float(m.group(k)) / 2 for k in (4, 5, 6)]
+                    bx += [[tr[0] - h[0], tr[1] - h[1], tr[2] - h[2]], [tr[0] + h[0], tr[1] + h[1], tr[2] + h[2]]]
+            pts = np.array(bx, float).reshape(-1, 3)
+        unit = 2.54                     # KiCad's VRML models: one unit is 0.1 inch
+    if not len(pts):
+        return None
+    return tuple(pts.min(0) * unit), tuple(pts.max(0) * unit)
+
+
+def _rot(v, rx, ry, rz):
+    x, y, z = v
+    for ang, ax in ((rx, 0), (ry, 1), (rz, 2)):
+        c, s = math.cos(math.radians(-ang)), math.sin(math.radians(-ang))
+        if ax == 0:
+            y, z = y * c - z * s, y * s + z * c
+        elif ax == 1:
+            x, z = x * c + z * s, -x * s + z * c
+        else:
+            x, y = x * c - y * s, x * s + y * c
+    return x, y, z
+
+
+def model_height(m, board=None, dirs=()):
+    """the height above the board of one model entry of layout_facts (scale, rotation, offset applied), or None"""
+    p = resolve_model(m.get('path') or m['file'], board, dirs)
+    bx = model_box(p) if p else None
+    if bx is None:
+        return None
+    sc, rt, of = m.get('scale', [1, 1, 1]), m.get('rotate', [0, 0, 0]), m.get('offset', [0, 0, 0])
+    zs = []
+    for cx in (bx[0][0], bx[1][0]):
+        for cy in (bx[0][1], bx[1][1]):
+            for cz in (bx[0][2], bx[1][2]):
+                zs.append(_rot((cx * sc[0], cy * sc[1], cz * sc[2]), *rt)[2] + of[2])
+    return max(max(zs), -min(zs), 0.0)
+
+
+HEIGHT_FIELDS = ('Height', 'height', 'HEIGHT', 'Component Height', 'Height (mm)', 'MaxHeight', 'Max Height')
+
+
+def part_height(f, board=None, dirs=()):
+    """(height mm, where it came from) of a footprint record of layout_facts; (None, None) when unknown"""
+    for k in HEIGHT_FIELDS:
+        v = (f.get('fields') or {}).get(k)
+        if v not in (None, '') and _num(v) is not None:
+            return _num(v), 'field %s' % k
+    hs = [h for h in (model_height(m, board, dirs) for m in f.get('models', []) if m.get('show', True)) if h is not None]
+    if hs:
+        return round(float(max(hs)), 3), '3D model'
+    for m in f.get('models', []) + [{'file': f.get('fpid', '')}]:
+        r = re.search(r'[-_]H(\d+(?:\.\d+)?)(?=[-_.]|$)', os.path.basename(m['file']))
+        if r:
+            return float(r.group(1)), 'name'
+    return None, None
+
+
+def check_mating(facts, C, out):
+    rx = re.compile(C['parts'])
+    fps = facts['footprints']
+    conns = [f for f in fps if rx.search(f.get('value', '')) or rx.search(f.get('fpid', ''))]
+    res = out.setdefault('mating', {'connectors': [f['ref'] for f in conns], 'tall': [], 'unknown': [], 'heights': {}})
+    if not conns:
+        return
+    board = facts.get('board')
+    dirs = _list(C.get('model_dirs'))
+    names = {f['ref'] for f in conns}
+    skip = re.compile(C['skip']) if C.get('skip') else None
+    for c in conns:
+        zone = _cpoly(c).buffer(C['keepout'])
+        for f in fps:
+            if f['ref'] in names or f['side'] != c['side'] or not zone.intersects(_cpoly(f)):
+                continue
+            if skip and (skip.search(f.get('fpid', '')) or skip.search(f['ref'])):
+                continue
+            if f['ref'] not in res['heights']:
+                res['heights'][f['ref']] = part_height(f, board, dirs)
+            h, src = res['heights'][f['ref']]
+            d = _cpoly(c).distance(_cpoly(f))
+            if h is None:
+                res['unknown'].append([c['ref'], f['ref']])
+                if C.get('unknown') in ('warn', 'error'):
+                    _flag(out, 'mating', 'warning', '%s is %.1f mm from %s (%s) and its height is unknown: give it a Height '
+                          'field or a 3D model' % (f['ref'], d, c['ref'], c.get('value', '')), (f['x'], f['y']),
+                          refs=[c['ref'], f['ref']])
+            elif h > C['max_height'] + 1e-6:
+                res['tall'].append([c['ref'], f['ref'], h])
+                _flag(out, 'mating', 'error', '%s (%.1f mm tall, from its %s) is %.1f mm from %s (%s): the plug and its '
+                      'extraction tool need %.1f mm clear of parts taller than %.1f mm' % (
+                          f['ref'], h, src, d, c['ref'], c.get('value', ''), C['keepout'], C['max_height']),
+                      (f['x'], f['y']), refs=[c['ref'], f['ref']])
