@@ -4,8 +4,25 @@ pcb-router follows [semantic versioning](https://semver.org) from 1.0. Until the
 `route.json` keys and defaults may change between releases; `pcb-router check` names keys it no longer
 knows, and a config written for a newer format (`"version"`) is refused with a message.
 
-## Unreleased
+## 0.1.0a1
 
+First public alpha.
+
+- Routes a KiCad 10 board from a JSON intent config (`route.json`): BGA escapes, buses between two
+  BGAs on the inner layers with FPGA pin swaps, BGA power balls to their planes, then finish rounds
+  checked by KiCad's own DRC, a diagnosis of what is left, and a report. The input board is never
+  written.
+- `detect`, `plan`, `check`, `explain`, `run`, `diagnose`, `zones`, `docs` subcommands.
+- `pcb-router mcp` (or `pcb-router-mcp`): an MCP server for AI agents, with background runs,
+  the diagnosis pictures, and the config reference and a troubleshooting playbook (which key to
+  change for each reason a net is left) as resources.
+- A Claude Code plugin in this repository (`/plugin marketplace add embeddedci-com/pcb-router`): the
+  MCP server and a `route-board` skill.
+- The end of a run, and the top of `report.md`, say what changed in the design (pin swaps, part
+  moves) and KiCad's counts (the router's own violations against pre-existing ones).
+- Needs KiCad 10 (checked at start). Tested on macOS and Linux; Windows is untested.
+- Optional native search kernels: `pip install "pcb-router[native]"`.
+- Pin-name library: AMD Xilinx, Lattice iCE40 and ECP5, Intel MAX 10, Efinix Trion, Cologne Chip GateMate.
 - Board-change helpers, as commands and MCP tools: `viaspot` (free spots for a via of a net in a box, with netclass,
   neck-down, edge and rule-area clearances; `--pads-only`), `near` (what is in a box on every layer), and edits that
   write a new board file and log to `board-changes.jsonl`: `rip-drc`, `move-part` (also flips), `swap-footprint`
@@ -27,15 +44,6 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   `unconnected-(...)` nets, and checks again: only new problems fail. Net classes: the user's are kept by default,
   the differences and conflicting nets are listed. Report in `sync-report.md` with the user's to-do (FPGA pin
   check, gateware, BOM).
-- Fix: the neck-down rules in the `.kicad_dru` pcb-router writes also matched copper pours (a pour over the part
-  intersects its courtyard), so KiCad filled every pour at the neck-down clearance across the whole board and DRC
-  could not see the real pour clearance. A zone's own outline no longer counts as inside the region
-  (`(A.Type != 'Zone' && A.intersectsCourtyard('U1')) || (B.Type != 'Zone' && ...)`): a track or pad inside keeps
-  the neck-down clearance, also to the pour; outside, the pour keeps its own. Rules files from older runs are fixed when pcb-router copies them (DRC, board edits, `sync`). Check a project
-  that already took such a file: its `.kicad_dru` needs the same change.
-- Every board the router writes (the final board of a run, the board-change commands, `sync`) is saved with its
-  zones filled, and keeps the `.kicad_pro` next to it as it was (KiCad's python rewrites it on save).
-- Board json version 6: tracks carry their uuid (and arcs are marked).
 - `decap-check` (MCP: `decap_check`, and a "Decoupling" section in `report.md` after each run): for every cap
   between a supply and ground, the nearest power pin of that supply (same schematic sheet first), the distance, the
   copper path and its vias; for every power pin of a part that is not an area array, the nearest cap. Flags caps up
@@ -45,6 +53,20 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   (the router plus the loop that reads, changes the board and reruns), with a step for board changes in the loop.
 - `run --resume` (MCP: `resume`): the finish phase keeps a checkpoint after each step and continues from it after
   a stop, a crash, or a change in the code.
+- Troubleshooting doc: changing the board between runs (part moves, seeded vias, rips, zone fingers,
+  neck-downs, pin swaps) as a step of the agent loop, with a DRC check and a change list per board.
+
+For anyone who ran a git install of `main` before this release:
+
+- Fix: the neck-down rules in the `.kicad_dru` pcb-router writes also matched copper pours (a pour over the part
+  intersects its courtyard), so KiCad filled every pour at the neck-down clearance across the whole board and DRC
+  could not see the real pour clearance. A zone's own outline no longer counts as inside the region
+  (`(A.Type != 'Zone' && A.intersectsCourtyard('U1')) || (B.Type != 'Zone' && ...)`): a track or pad inside keeps
+  the neck-down clearance, also to the pour; outside, the pour keeps its own. Rules files from older runs are fixed when pcb-router copies them (DRC, board edits, `sync`). Check a project
+  that already took such a file: its `.kicad_dru` needs the same change.
+- Every board the router writes (the final board of a run, the board-change commands, `sync`) is saved with its
+  zones filled, and keeps the `.kicad_pro` next to it as it was (KiCad's python rewrites it on save).
+- Board json version 6: tracks carry their uuid (and arcs are marked).
 - Finish: a piece of a power net cut off from its plane first gets a via to the plane next to its pads; the
   island search takes the net's largest pour as its main body (not the group with the most pads); a plain-pass
   trial routes the pair it names, never a list kept from an earlier trial; a rip in the plain pass takes the
@@ -53,28 +75,6 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 - Plain pass: a trial with rips is kept only when KiCad's real unconnected count drops.
 - Copper that overlaps a pad joins it, so a via seeded at a pad's edge counts as part of that pad's terminal.
 - Apply keeps the removed items referenced, which fixes a crash in KiCad's python bindings.
-- Troubleshooting doc: changing the board between runs (part moves, seeded vias, rips, zone fingers,
-  neck-downs, pin swaps) as a step of the agent loop, with a DRC check and a change list per board.
-
-## 0.1.0a1
-
-First public alpha.
-
-- Routes a KiCad 10 board from a JSON intent config (`route.json`): BGA escapes, buses between two
-  BGAs on the inner layers with FPGA pin swaps, BGA power balls to their planes, then finish rounds
-  checked by KiCad's own DRC, a diagnosis of what is left, and a report. The input board is never
-  written.
-- `detect`, `plan`, `check`, `explain`, `run`, `diagnose`, `zones`, `docs` subcommands.
-- `pcb-router mcp` (or `pcb-router-mcp`): an MCP server for AI agents, with background runs,
-  the diagnosis pictures, and the config reference and a troubleshooting playbook (which key to
-  change for each reason a net is left) as resources.
-- A Claude Code plugin in this repository (`/plugin marketplace add embeddedci-com/pcb-router`): the
-  MCP server and a `route-board` skill.
-- The end of a run, and the top of `report.md`, say what changed in the design (pin swaps, part
-  moves) and KiCad's counts (the router's own violations against pre-existing ones).
-- Needs KiCad 10 (checked at start). Tested on macOS and Linux; Windows is untested.
-- Optional native search kernels: `pip install "pcb-router[native]"`.
-- Pin-name library: AMD Xilinx, Lattice iCE40 and ECP5, Intel MAX 10, Efinix Trion, Cologne Chip GateMate.
 
 Known limits: on dense boards a run ends with unconnected items to finish by hand (the example board:
 1 to 3 of 158; a dense 8-layer board with two BGAs: about 13 to 24). See the README's Status section.
