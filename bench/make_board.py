@@ -35,7 +35,7 @@ DEFAULTS = {
     'rail_names': False,                  # rails named VCCINT / VCCO_34 / MGTAVTT / AVDD_1V3 / DVDD_1V3 / VCC3V3, U2's
                                           # ground AGND: names that only partly match the power patterns
     'two_buses': False,                   # two buses: data (P0/P1) on bank 34, control + the rest on bank 15
-    # hotspots of a dense M.2 card (all off by default; the `hotspots` variant turns them on)
+    # hotspots of a dense edge-card board (all off by default; the `hotspots` variant turns them on)
     'flash': 'soic',                      # soic: SOIC-8 in the corridor | edge: USON-8 in the strip between U1's
                                           # config balls and the right board edge
     'flash_series': 0,                    # config nets (CCLK, D0, D1, CS, D2, D3 in that order) through 0201 series
@@ -95,7 +95,7 @@ BUS_NAMES = (['P0_D%d' % k for k in range(12)] + ['P1_D%d' % k for k in range(12
              ['CTRL_IN%d' % k for k in range(4)] + ['CTRL_OUT%d' % k for k in range(8)] + ['GPO%d' % k for k in range(4)])
 
 
-FENCE_PAIR = {(5, 9): 'TX3D_P', (5, 10): 'TX3D_N'}      # rf_fence: U2 F10 / F11, ringed by power and GND balls
+FENCE_PAIR = {(5, 9): 'P5D_P', (5, 10): 'P5D_N'}      # rf_fence: U2 F10 / F11, ringed by power and GND balls
 
 
 def u2_pinout(n_bus, rf, fence=False):
@@ -109,9 +109,9 @@ def u2_pinout(n_bus, rf, fence=False):
             elif fence and 4 <= r <= 6 and 8 <= c <= 11:
                 fn[num] = 'VDD_D' if (r + c) % 2 else 'GND'      # the ring around the pair
             elif r == 0 and rf:
-                fn[num] = ['GND', 'RX1A_P', 'RX1A_N', 'GND', 'RX2A_P', 'RX2A_N', 'GND', 'TX1A_P', 'TX1A_N', 'GND', 'TX2A_P', 'TX2A_N'][c]
+                fn[num] = ['GND', 'P1A_P', 'P1A_N', 'GND', 'P2A_P', 'P2A_N', 'GND', 'P3A_P', 'P3A_N', 'GND', 'P4A_P', 'P4A_N'][c]
             elif r == 1 and rf:
-                fn[num] = ['GND', 'RX1C_P', 'RX1C_N', 'GND', 'RX2C_P', 'RX2C_N', 'GND', 'TX1B_P', 'TX1B_N', 'GND', 'TX2B_P', 'TX2B_N'][c]
+                fn[num] = ['GND', 'P1B_P', 'P1B_N', 'GND', 'P2B_P', 'P2B_N', 'GND', 'P3B_P', 'P3B_N', 'GND', 'P4B_P', 'P4B_N'][c]
             elif r <= 1:
                 fn[num] = 'GND' if c % 2 else 'NC'
             elif r == 2 and c in (0, 1):
@@ -382,7 +382,7 @@ def make(p, out):
         io14('PCIE_PERST_N')
     # ---- RF ------------------------------------------------------------------
     if p['rf']:
-        for k, base in enumerate(('RX1A', 'RX2A', 'TX1A', 'TX2A')):
+        for k, base in enumerate(('P1A', 'P2A', 'P3A', 'P4A')):
             x = 2.6 + k * (W - 5.2) / 3
             pads = [{'n': str(i + 1), 'x': (i % 3) * 0.5, 'y': (i // 3) * 1.2, 'w': 0.3, 'h': 0.45} for i in range(6)]
             fps.append({'custom': pads, 'crtyd': [-0.45, -0.5, 1.45, 1.7], 'ref': 'T%d' % (k + 1), 'x': x - 0.5, 'y': u2y - 12.5, 'side': 'F',
@@ -391,9 +391,9 @@ def make(p, out):
             fps.append({'lib': 'Connector_Coaxial', 'name': 'U.FL_Hirose_U.FL-R-SMT-1_Vertical', 'ref': 'J%d' % (2 + k), 'x': x, 'y': 2.6,
                         'side': 'F', 'pads': {'1': {'net': 'RF_' + base + '_50'}, '2': {'net': 'GND'}}})
         for num, f in u2fn.items():
-            if re.match(r'^(RX|TX)\d[ABC]_[PN]$', f):
+            if re.match(r'^P\d[AB]_[PN]$', f):
                 u2[num]['net'] = 'RF_' + f
-        for k, base in enumerate(('RX1C', 'RX2C', 'TX1B', 'TX2B')):
+        for k, base in enumerate(('P1B', 'P2B', 'P3B', 'P4B')):
             for j, s in enumerate('PN'):
                 x = 2.0 + k * (W - 4.0) / 3 + (j - 0.5) * 1.1
                 two('Capacitor_SMD', 'C_0402_1005Metric', x, u2y - 7.6, 'RF_%s_%s' % (base, s), 'GND', side='B', rot=90)
@@ -420,7 +420,7 @@ def make(p, out):
             fps.append({'custom': pads, 'crtyd': [min(q['x'] for q in pads) - 0.3, min(q['y'] for q in pads) - 0.3,
                                                   max(q['x'] for q in pads) + 0.3, max(q['y'] for q in pads) + 0.3],
                         'ref': 'CR%d' % (k + 1), 'x': x, 'y': y, 'side': 'B', 'pads': {'1': {'net': na}, '2': {'net': nb}}})
-        for k, (dx, dy, n1, n2, lib) in enumerate(((6.4, -2.0, 'RF_TX3D_P', '+1V3_D', 'L'), (6.4, 1.4, 'RF_TX3D_N', '+1V3_D', 'L'),
+        for k, (dx, dy, n1, n2, lib) in enumerate(((6.4, -2.0, 'RF_P5D_P', '+1V3_D', 'L'), (6.4, 1.4, 'RF_P5D_N', '+1V3_D', 'L'),
                                                    (6.4, -3.3, '+1V3_D', 'GND', 'C'), (6.4, 2.7, '+1V3_D', 'GND', 'C'))):
             x, y = loc(dx, dy)
             nm = ('Inductor_SMD', 'L_0402_1005Metric') if lib == 'L' else ('Capacitor_SMD', 'C_0402_1005Metric')
@@ -431,7 +431,7 @@ def make(p, out):
         pads = [{'n': str(i + 1), 'x': (i % 3) * 0.5, 'y': (i // 3) * 1.2, 'w': 0.3, 'h': 0.45, 'back': True} for i in range(6)]
         fps.append({'custom': pads, 'crtyd': [-0.45, -0.5, 1.45, 1.7], 'ref': 'T6', 'x': x - 0.5, 'y': y, 'side': 'B',
                     'pads': {'1': {'net': 'GND'}, '2': {'net': 'GND'}, '3': {'net': 'GND'},
-                             '4': {'net': 'RF_TX3D_P'}, '5': {'net': 'GND'}, '6': {'net': 'RF_TX3D_N'}}})
+                             '4': {'net': 'RF_P5D_P'}, '5': {'net': 'GND'}, '6': {'net': 'RF_P5D_N'}}})
     # ---- decaps under the BGAs ----------------------------------------------
     def decaps(n, part, rows, nb, cxx, cyy, rot, prefix):
         balls = {num: d for num, d in part.items()}
@@ -581,7 +581,7 @@ def make(p, out):
             zones.append({'layer': L, 'net': 'AGND', 'pts': box(*u2box), 'name': 'AGND ' + L, 'priority': 1})
     outline = [[0, 0], [W, 0], [W, H], [0, H]]
     if p['outline'] == 'm2':
-        # an M.2-like card: chamfered corners, a half-moon notch for the screw at the far end (y = 0), and a key
+        # an edge-card outline: chamfered corners, a half-moon notch for the screw at the far end (y = 0), and a key
         # notch beside the connector (right of it)
         c, r, kx, kw, kd = 0.6, 1.75, W - 4.6, 1.2, 4.0
         moon = [[cx + r * math.cos(math.radians(a)), r * math.sin(math.radians(a))] for a in range(180, -1, -15)]
@@ -616,7 +616,7 @@ def project(path, rail_names=False):
                                         cls('RF_50', 0.2, 0.11, prio=5), cls('RF_INNER', 0.15, 0.1, 0.1, 0.2, prio=8), cls('PCIE', 0.15, 0.14, 0.14, 0.26, prio=6), cls('CLK', 0.15, 0.18, prio=7)],
                             'netclass_patterns': [{'netclass': 'BUS', 'pattern': 'BUS_*'}, {'netclass': 'PWR', 'pattern': '+*'}] +
                                                  ([{'netclass': 'PWR', 'pattern': v} for v in RAIL_NAMES.values()] if rail_names else []) + [
-                                                  {'netclass': 'RF_DIFF', 'pattern': 'RF_??A_*'}, {'netclass': 'RF_LOOP', 'pattern': 'RF_??[BC]_*'}, {'netclass': 'RF_INNER', 'pattern': 'RF_TX3D_*'},
+                                                  {'netclass': 'RF_DIFF', 'pattern': 'RF_P?A_*'}, {'netclass': 'RF_LOOP', 'pattern': 'RF_P?B_*'}, {'netclass': 'RF_INNER', 'pattern': 'RF_P5D_*'},
                                                   {'netclass': 'RF_50', 'pattern': 'RF_*_50'}, {'netclass': 'RF_50', 'pattern': 'RADIO_RFO'},
                                                   {'netclass': 'RF_50', 'pattern': 'RADIO_ANT'}, {'netclass': 'PCIE', 'pattern': 'PCIE_*'},
                                                   {'netclass': 'CLK', 'pattern': 'CLK_*'}],

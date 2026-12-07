@@ -31,8 +31,8 @@ VARIANTS = {
     'rail_names': {'rail_names': True},                           # VCCINT / VCCO_34 / MGTAVTT / AGND ...: power-net classification
     'pairs_series': {'pcie_lanes': 2, 'pcie_caps': 'both'},       # 4 PCIe pairs, each through AC-coupling caps
     'big': {'n_bus': 60, 'two_buses': True},                      # two buses (data on bank 34, control on bank 15), 60 nets
-    # the hotspots of a dense M.2 card: flash in the strip beside U1 behind series resistors and plane vias, an
-    # RF pair fenced in under U2, LDO islands, a THT JTAG header and test points by a clock, M.2 outline
+    # the hotspots of a dense edge-card board: flash in the strip beside U1 behind series resistors and plane vias, an
+    # RF pair fenced in under U2, LDO islands, a THT JTAG header and test points by a clock, edge-card outline
     'hotspots': {'flash': 'edge', 'flash_series': 3, 'strip_vias': 6, 'rf_fence': True, 'ldos': 2, 'jtag_header': True,
                  'outline': 'm2', 'decaps_u1': 60, 'decaps_u2': 30, 'leds': 1},
 }

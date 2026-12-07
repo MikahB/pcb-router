@@ -189,15 +189,15 @@
       },
       {
         "netclass": "RF_DIFF",
-        "pattern": "RF_??A_*"
+        "pattern": "RF_P?A_*"
       },
       {
         "netclass": "RF_LOOP",
-        "pattern": "RF_??[BC]_*"
+        "pattern": "RF_P?B_*"
       },
       {
         "netclass": "RF_INNER",
-        "pattern": "RF_TX3D_*"
+        "pattern": "RF_P5D_*"
       },
       {
         "netclass": "RF_50",

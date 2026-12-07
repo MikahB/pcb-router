@@ -53,18 +53,18 @@ Variants for the roadmap's measurements ([ROADMAP.md](../ROADMAP.md)):
 | `rail_names` | rails named VCCINT, VCCO_34, MGTAVTT, VCC3V3, AVDD_1V3, DVDD_1V3; U2's ground AGND with its own islands on the ground layers | power-net classification (MGTAVTT and *VDD_1V3 match no pattern: only their plane zones make them power; the bench's power count misses them on purpose) |
 | `pairs_series` | 2 PCIe lanes, TX and RX pairs each through AC-coupling caps | pairs through series parts |
 | `big` | 60 bus nets as two buses: data (P0/P1) on bank 34, the rest on bank 15 | run time, seconds per pass, memory |
-| `hotspots` | the hotspots of a dense M.2 card, see below | a few nets left in known clusters, for hotspot work |
+| `hotspots` | the hotspots of a dense edge-card board, see below | a few nets left in known clusters, for hotspot work |
 
 ### `hotspots`
 
 The base board finishes, or nearly, and says little about where the router is weak. `hotspots` turns on
-generator knobs (all off by default) that copy the places a dense 8-layer M.2 card is left unconnected:
+generator knobs (all off by default) that copy the places a dense 8-layer edge-card board is left unconnected:
 
 - `flash=edge`: the SPI flash (USON-8, bottom) in the 3 mm strip between U1's config balls and the right
   edge. `flash_series=3`: CCLK, D0 and D1 go through 0201 series resistors on the bottom just outside U1's
   last ball column; `strip_vias=6`: a picket of plane vias (GND / +3V3 / +1V8, 0.9 mm apart) between them
   and the flash. CCLK starts deep inside the ball field.
-- `rf_fence`: a TX pair (`RF_TX3D_*`, netclass `RF_INNER`) on U2's inner balls F10 / F11, ringed by
+- `rf_fence`: an RF pair (`RF_P5D_*`, netclass `RF_INNER`) on U2's inner balls F10 / F11, ringed by
   +1V3_D and GND balls; GND vias on its upper via sites, 0402-size caps on the bottom over the lower ones,
   bias inductors and caps beyond U2's edge and a picket of GND vias with one gap before its balun (T6, bottom).
 - `ldos=2`: LDOs with their own islands on the power layer: +1V5 for U2's IF balls (an island per ball, to

@@ -33,9 +33,9 @@ def test_hotspots_board(tmp_path):
     assert {d['net'] for d in u1.values() if (d['net'] or '').startswith('FLASH_') and d['net'].endswith('_R')} == \
         {'FLASH_CLK_R', 'FLASH_MOSI_R', 'FLASH_MISO_R'}
     # the fenced pair on U2's inner balls, the picket and fence vias, the LDO islands
-    assert {d['net'] for d in fps['U2']['pads'].values()} >= {'RF_TX3D_P', 'RF_TX3D_N', '+1V5'}
+    assert {d['net'] for d in fps['U2']['pads'].values()} >= {'RF_P5D_P', 'RF_P5D_N', '+1V5'}
     assert len(spec['vias']) == p['strip_vias'] + 3 + 4
     assert any(z['name'].startswith('PWR +1V5') for z in spec['zones']) and any(z['net'] == '+2V5' for z in spec['zones'])
-    assert len(spec['outline']) > 4                                                 # the M.2 notches
+    assert len(spec['outline']) > 4                                                 # the edge-card notches
     cfg = json.load(open(tmp_path / 'route.json'))
     assert cfg['layers']['signal'] == ['F.Cu', 'In2.Cu', 'In5.Cu', 'B.Cu']
