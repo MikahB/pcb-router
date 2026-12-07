@@ -27,7 +27,8 @@ MATING = {'parts': r'(?i)(U\.?FL|MHF|I-?PEX|W\.FL|AMC|IPX)', 'keepout': 2.0, 'ma
           'skip': r'(?i)(Fiducial|MountingHole|TestPoint|NetTie)', 'model_dirs': []}
 WIDTHS = {'max_changes': 0, 'neck_reach': 0.5, 'neck_len': 1.0, 'tol': 0.001, 'skip_nets': [], 'skip_classes': []}
 DIFF_PAIRS = {'pairs': 'auto', 'suffixes': None, 'gap_tol': 0.03, 'width_tol': 0.005, 'length_tol': 0.5,
-              'max_uncoupled': 3.0, 'step': 0.1, 'per_class': {}}
+              'max_uncoupled': 3.0, 'step': 0.1, 'per_class': {}, 'return_via': 1.0, 'symmetric': True,
+              'fanout_reach': 1.0, 'fanout_max': 1.5, 'fanout_skew': 0.5}
 GATE = {'fail_on': ['shorting_items', 'tracks_crossing', 'track_dangling', 'via_dangling', 'clearance',
                     'hole_clearance', 'copper_edge_clearance', 'hole_to_hole'],
         'fail_any': ['shorting_items', 'tracks_crossing', 'track_dangling', 'via_dangling'],
@@ -92,7 +93,7 @@ def check(facts, S, cls, out):
     if S.get('widths'):
         check_widths(facts, S['widths'], S.get('diff_pairs'), cls, out)
     if S.get('diff_pairs'):
-        check_pairs(facts, S['diff_pairs'], cls, out)
+        check_pairs(facts, dict(S['diff_pairs'], ground=S['diff_pairs'].get('ground') or S.get('ground')), cls, out)
 
 
 # --- silkscreen -----------------------------------------------------------------------------------------------------
@@ -557,8 +558,9 @@ def _seg_dist(px, py, segs):
     return d[np.arange(len(px)), k], k
 
 
-def _coupled(mine, other, gap, tol, step):
-    """(length, coupled length, first uncoupled point, [edge gaps]) of the tracks `mine` against `other` (same layer)"""
+def _coupled(mine, other, gap, tol, step, loose=None):
+    """(length, coupled length, first uncoupled point, [edge gaps]) of the tracks `mine` against `other` (same layer);
+    loose: a list that gets (x, y, length) of every uncoupled sample"""
     tot = cpl = 0.0; at = None; gaps = []
     for t in mine:
         segs = [o for o in other if o['layer'] == t['layer']]
@@ -576,6 +578,8 @@ def _coupled(mine, other, gap, tol, step):
         ok = np.abs(edge - gap) <= tol
         gaps += [float(e) for e in edge if e < 3 * gap]
         tot += ln; cpl += ln * float(ok.mean())
+        if loose is not None:
+            loose += [(float(x[i]), float(y[i]), ln / k) for i in np.nonzero(~ok)[0]]
         if at is None and not ok.all():
             i = int(np.nonzero(~ok)[0][0]); at = (float(x[i]), float(y[i]))
     return tot, cpl, at, gaps
@@ -593,8 +597,9 @@ def check_pairs(facts, P, cls, out):
         tp, tn = by.get(p, []), by.get(n, [])
         if not tp or not tn:
             continue
-        lp, cp, ap, gp = _coupled(tp, tn, gap, C['gap_tol'], C['step'])
-        ln, cn, an, gn = _coupled(tn, tp, gap, C['gap_tol'], C['step'])
+        loose = ([], [])
+        lp, cp, ap, gp = _coupled(tp, tn, gap, C['gap_tol'], C['step'], loose[0])
+        ln, cn, an, gn = _coupled(tn, tp, gap, C['gap_tol'], C['step'], loose[1])
         unc = max(lp - cp, ln - cn)
         mg = round(float(np.median(gp + gn)), 3) if gp + gn else None
         rec = {'p': p, 'n': n, 'class': cls(p), 'len_p': round(lp, 3), 'len_n': round(ln, 3), 'skew': round(abs(lp - ln), 3),
@@ -608,6 +613,7 @@ def check_pairs(facts, P, cls, out):
             _flag(out, 'diff_pairs', 'warning', '%s: %.1f mm not coupled at the %.3f mm gap (+-%.3f; %s), the limit is %.1f mm' % (
                 name, unc, gap, C['gap_tol'], 'mostly %.3f mm apart' % mg if mg is not None else 'never side by side',
                 C['max_uncoupled']), ap or an, nets=[p, n])
+        _pair_extras(facts, C, p, n, tp, tn, loose, name, rec, out)
         if w:
             neck = _necks({'pads': facts['pads'], 'tracks': tp + tn}, dict(WIDTHS))
             bad = sorted({t['w'] for t, k in zip(tp + tn, neck) if not k and abs(t['w'] - w) > C['width_tol']})
@@ -615,6 +621,72 @@ def check_pairs(facts, P, cls, out):
                 rec['bad_widths'] = bad
                 _flag(out, 'diff_pairs', 'warning', '%s: track widths %s mm away from the pads, the pair width is %g mm' % (
                     name, ', '.join('%g' % x for x in bad), w), tp[0]['a'], nets=[p, n])
+
+
+def _pair_extras(facts, C, p, n, tp, tn, loose, name, rec, out):
+    """PCIe-style care of a pair: the same vias and the same length per layer on both lines (symmetric), a ground
+    return via within return_via of each signal via, and the fan-out at each part (AC caps, connector, BGA) within
+    fanout_max mm of uncoupled track inside fanout_reach of its pads"""
+    gnd = re.compile(C.get('ground') or r'(^|/)GND')
+    vp = [v for v in facts.get('vias', []) if v['net'] == p]
+    vn = [v for v in facts.get('vias', []) if v['net'] == n]
+    if C.get('symmetric'):
+        lay = {}
+        for t in tp + tn:
+            k = 0 if t['net'] == p else 1
+            lay.setdefault(t['layer'], [0.0, 0.0])[k] += math.hypot(t['b'][0] - t['a'][0], t['b'][1] - t['a'][1])
+        off = {L: abs(a - b) for L, (a, b) in lay.items() if abs(a - b) > C['length_tol']}
+        rec['vias'] = [len(vp), len(vn)]
+        if len(vp) != len(vn) or off:
+            _flag(out, 'diff_pairs', 'warning', '%s: not symmetric: %s' % (name, '; '.join(
+                (['%d and %d vias' % (len(vp), len(vn))] if len(vp) != len(vn) else []) +
+                ['%s lengths differ by %.2f mm' % (L, d) for L, d in sorted(off.items())])), tp[0]['a'], nets=[p, n])
+    if C.get('return_via') and vp + vn:
+        gv = np.array([[v['x'], v['y']] for v in facts.get('vias', []) if gnd.search(v['net'])], float).reshape(-1, 2)
+        lone = []
+        for v in vp + vn:
+            d = np.hypot(gv[:, 0] - v['x'], gv[:, 1] - v['y']) if len(gv) else np.array([np.inf])
+            if d.min() > C['return_via'] + v['r']:
+                lone.append(v)
+        rec['no_return_via'] = len(lone)
+        if lone:
+            _flag(out, 'diff_pairs', 'warning', '%s: %d of its %d signal vias have no ground return via within %.1f mm' % (
+                name, len(lone), len(vp + vn), C['return_via']), (lone[0]['x'], lone[0]['y']), nets=[p, n])
+    if C.get('fanout_reach') and (loose[0] or loose[1]):
+        # the pads of the pair, in clusters (the P and N caps side by side, a connector's two pins, the balls)
+        pads = [q for q in facts['pads'] if q['net'] in (p, n)]
+        grp = list(range(len(pads)))
+
+        def root(i):
+            while grp[i] != i:
+                grp[i] = grp[grp[i]]; i = grp[i]
+            return i
+        for i in range(len(pads)):
+            for j in range(i + 1, len(pads)):
+                if math.hypot(pads[i]['x'] - pads[j]['x'], pads[i]['y'] - pads[j]['y']) <= 2 * C['fanout_reach']:
+                    grp[root(i)] = root(j)
+        parts = {}
+        cl = {}
+        for i, q in enumerate(pads):
+            cl.setdefault(root(i), []).append(q)
+        for qs in cl.values():
+            parts['/'.join(sorted({q['ref'] for q in qs}))] = [(q['x'], q['y']) for q in qs]
+        Ls = [np.array(x, float).reshape(-1, 3) for x in loose]
+        bad = []
+        for ref, xy in sorted(parts.items()):
+            P = np.array(xy, float)
+            u = []
+            for L in Ls:
+                d = np.hypot(L[:, None, 0] - P[None, :, 0], L[:, None, 1] - P[None, :, 1]).min(1) if len(L) else np.zeros(0)
+                u.append(float(L[d <= C['fanout_reach'], 2].sum()) if len(L) else 0.0)
+            if max(u) > C['fanout_max'] or abs(u[0] - u[1]) > C['fanout_skew']:
+                bad.append((ref, u))
+        rec['fanout'] = {r: [round(x, 2) for x in u] for r, u in bad}
+        for ref, u in bad:
+            x, y = parts[ref][0]
+            _flag(out, 'diff_pairs', 'warning', '%s: the fan-out at %s leaves the pair gap for %.1f and %.1f mm (within %.1f mm of '
+                  'its pads; at most %.1f each, and the same on both lines within %.1f): break out symmetrically and keep the gap '
+                  'to the pads' % (name, ref, u[0], u[1], C['fanout_reach'], C['fanout_max'], C['fanout_skew']), (x, y), nets=[p, n])
 
 
 # --- the DRC gate after routing -------------------------------------------------------------------------------------
