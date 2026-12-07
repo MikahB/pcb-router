@@ -37,6 +37,56 @@ dropped = {id(t) for t in drop}
 for t in tracks:
     if id(t) not in dropped and t.m_Uuid.AsString() in gone:
         removed.append(rec(t)); drop.append(t)
+
+
+# A dead-end branch: KiCad's DRC calls only its last segment dangling, so removing that one leaves the next one
+# dangling, a pass at a time. Follow it instead: from the freed end of a removed segment, the one segment of the
+# same net and layer that ends there goes too, as long as nothing else touches that point (another track, a via,
+# a pad, the net's zone fill). Such a chain has a free end, so removing it disconnects nothing. A via stops it (the
+# next pass's DRC calls a via left on one layer dangling); a removed via starts it on every layer.
+def touching(p, net, layer, skip):
+    """(tracks of net on layer through p that are not dropped, anything else there: via, pad or zone fill)"""
+    segs, other = [], False
+    for t in tracks:
+        if id(t) in skip or t.GetNetCode() != net:
+            continue
+        if t.Type() == pcbnew.PCB_VIA_T:
+            if t.HitTest(p) and t.IsOnLayer(layer):
+                other = True
+        elif t.GetLayer() == layer and t.HitTest(p):
+            segs.append(t)
+    for f in b.GetFootprints():
+        for pd in f.Pads():
+            if pd.GetNetCode() == net and pd.IsOnLayer(layer) and pd.HitTest(p):
+                other = True
+    for z in b.Zones():
+        if z.GetNetCode() == net and not z.GetIsRuleArea() and z.IsOnLayer(layer) and z.HitTestFilledArea(layer, p):
+            other = True
+    return segs, other
+
+
+TOL = pcbnew.FromMM(0.001)
+near = lambda a, c: abs(a.x - c.x) <= TOL and abs(a.y - c.y) <= TOL
+skip = {id(t) for t in drop}
+work = []           # (point, net, layer): copper there was removed
+for t in drop:
+    if t.m_Uuid.AsString() not in gone:
+        continue                        # a duplicate: its twin is still there
+    if t.Type() == pcbnew.PCB_VIA_T:
+        work += [(t.GetPosition(), t.GetNetCode(), L) for L in b.GetEnabledLayers().CuStack() if t.IsOnLayer(L)]
+    else:
+        work += [(t.GetStart(), t.GetNetCode(), t.GetLayer()), (t.GetEnd(), t.GetNetCode(), t.GetLayer())]
+while work:
+    p, net, layer = work.pop()
+    segs, other = touching(p, net, layer, skip)
+    if other or len(segs) != 1:
+        continue
+    s = segs[0]
+    if not (near(s.GetStart(), p) or near(s.GetEnd(), p)):
+        continue                        # p is on its interior: a T, the branch point stays
+    skip.add(id(s)); drop.append(s); removed.append(rec(s))
+    work += [(s.GetStart(), net, layer), (s.GetEnd(), net, layer)]
+
 for t in drop:
     b.Remove(t)
 filler = pcbnew.ZONE_FILLER(b)
