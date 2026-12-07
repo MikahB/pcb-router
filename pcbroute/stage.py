@@ -172,7 +172,8 @@ def electrical(cfg, stage, rules, router, board, nets):
             _STACKS[b] = emodel.read_stackup(b)
         except (OSError, TypeError):
             _STACKS[b] = emodel.default_stackup(board['layers'])
-    loop = emaware.Loop(router, board, _STACKS[b], s, emaware.Classes(s, rules), power_net, nets)
+    # the copper that stays in this stage (board tracks not ripped, earlier stages): it couples with the nets routed
+    loop = emaware.Loop(router, board, _STACKS[b], s, emaware.Classes(s, rules), power_net, nets, fixed={'shapes': router.m.shapes})
     router.net_cost = loop.cost; router.em = loop
     return loop
 
