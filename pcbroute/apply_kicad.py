@@ -1,6 +1,7 @@
 # apply_kicad.py in.kicad_pcb out.kicad_pcb apply.json : write pcbroute results into a board (KiCad python)
 # apply.json: {"moves": [{ref, dx, dy, rot}], "assign": {ref: {net: pin}},
 #              "rip": [{"nets": [regex], "region": [..]} | {"items": [{k: seg, layer, a, b} | {k: via, x, y}]}],
+#              "existing": {"nets": [..], "locked_nets": [..], "honor_locked": true} (route.json rip_existing),
 #              "results": [stage result, ...], "via": [dia, drill],
 #              "refill": true, "dangling": true (drop added items KiCad would call dangling after the refill),
 #              "report": path (writes {"added": [item + stage], "dangling": [removed item + pads it reached]})}
@@ -30,8 +31,16 @@ for r in A.get('rip', []):
         else:
             vias.add((q(it['x']), q(it['y'])))
 rm = []
+# rip_existing (ripup.apply_spec): the board's tracks go only for these nets, locked copper stays; without it a
+# rip rule takes every track and via it matches
+EX = A.get('existing')
 for t in b.GetTracks():
     n = t.GetNetname()
+    if EX is not None:
+        if (EX.get('honor_locked', True) and t.IsLocked()) or n in EX.get('locked_nets', ()):
+            continue
+        if t.GetClass() != 'PCB_VIA' and n not in EX.get('nets', ()):
+            continue
     if t.GetClass() == 'PCB_VIA':
         if (q(T(t.GetPosition().x)), q(T(t.GetPosition().y))) in vias:
             rm.append(t); continue

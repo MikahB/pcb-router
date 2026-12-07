@@ -72,9 +72,12 @@ def item_of(s, L):
     return {'k': 'via', 'x': s['x'], 'y': s['y'], 'net': s['net']}
 
 
-def rip_fn(rules_list):
+def rip_fn(rules_list, existing=None):
     """skip(shape, layer) for ripped copper. rules: {'nets': [regex], 'region': [x0,y0,x1,y1]} or
-    {'items': [{'k': 'seg', 'layer', 'a', 'b'} | {'k': 'via', 'x', 'y'}]} (exact copper items)"""
+    {'items': [{'k': 'seg', 'layer', 'a', 'b'} | {'k': 'via', 'x', 'y'}]} (exact copper items).
+    The board's own tracks (they carry a uuid) are never ripped, unless `existing` (ripup.Policy, route.json
+    rip_existing) lets them go; with it, its locked copper (KiCad's flag, its locked nets) stays too."""
+    from .ripup import board_copper
     comp = [([re.compile(x) for x in r['nets']], r.get('region')) for r in rules_list if 'nets' in r]
     segs = set(); vias = set()
     q = lambda v: round(v * 1000)
@@ -93,7 +96,11 @@ def rip_fn(rules_list):
         return any(reg[0] <= x <= reg[2] and reg[1] <= y <= reg[3] for x, y in pts)
 
     def skip(s, L):
-        if s['k'] == 'poly' or s.get('ref') not in ('trk', 'via', 'hole', 'new') or s.get('id'):
+        if s['k'] == 'poly' or s.get('ref') not in ('trk', 'via', 'hole', 'new'):
+            return False
+        if s.get('id') and (existing is None or s.get('ref') != 'trk'):
+            return False
+        if existing is not None and board_copper(s) and not existing.ok(s):
             return False
         if s['k'] == 'seg' and segs:
             a, b = (q(s['a'][0]), q(s['a'][1])), (q(s['b'][0]), q(s['b'][1]))
@@ -172,7 +179,8 @@ def electrical(cfg, stage, rules, router, board, nets):
             _STACKS[b] = emodel.read_stackup(b)
         except (OSError, TypeError):
             _STACKS[b] = emodel.default_stackup(board['layers'])
-    loop = emaware.Loop(router, board, _STACKS[b], s, emaware.Classes(s, rules), power_net, nets)
+    # the copper that stays in this stage (board tracks not ripped, earlier stages): it couples with the nets routed
+    loop = emaware.Loop(router, board, _STACKS[b], s, emaware.Classes(s, rules), power_net, nets, fixed={'shapes': router.m.shapes})
     router.net_cost = loop.cost; router.em = loop
     return loop
 
@@ -246,7 +254,9 @@ class Ctx:
             rips.append({'nets': ['^' + re.escape(n) + '$' for n in self.nets if n not in self.pulled]})
         for r in prev:          # original copper of nets routed by earlier stages stays ripped
             rips += stage_rips(r)
-        base_skip = rip_fn(rips)
+        from .ripup import policy
+        self.existing = policy(cfg, stage, self.R.netclass)       # route.json rip_existing (None: board copper fixed)
+        base_skip = rip_fn(rips, self.existing)
         # nets that lose copper here (named items, or a net pattern): their terminals come from what is left
         # in the model (build_terms); every other net goes by KiCad's list of this very board
         pats = [re.compile(x) for r in rips for x in r.get('nets', [])]
@@ -598,6 +608,11 @@ class Ctx:
         if 'between' in sel:
             from .detect import bus_nets
             out |= set(bus_nets(b, sel['between'][0], sel['between'][1], sel.get('series_refs', r'^(R|FB|L)\d')))
+        if sel.get('flagged'):
+            # the nets the checks of rip_existing flagged on the board as it is (ripup.resolve)
+            from .ripup import settings as rx_settings
+            S = rx_settings(self.cfg, self.st)
+            out |= set(S['flagged_nets'] if S else []) & set(pads)
         if sel.get('unconnected'):
             out |= {u['net'] for u in b.get('unconnected', []) if u['net'] and not all(i['k'] == 'zone' for i in u['items'])}
         if sel.get('local'):

@@ -527,12 +527,21 @@ class Loop:
     """Router.net_cost and Router.em: the electrical costs of the nets being routed and the rip-up of the nets
     over their crosstalk budget after each pass"""
 
-    def __init__(self, router, board, stack, s, classes, power, nets):
+    def __init__(self, router, board, stack, s, classes, power, nets, fixed=None):
+        """fixed: the copper of other nets that stays in this run ({'shapes': {layer: [shape]}}, the model's shapes:
+        the board's tracks, earlier stages' results): aggressors and victims the nets being routed couple with"""
         r = self.r = router
         self.s = s; self.cl = classes; self.power = power
         self.planes = Planes(board, stack, float(r.Xg[0, 0]), float(r.Yg[0, 0]), r.m.G, r.NY, r.NX, power, s['track_clearance'])
         self.tables = Tables(self.planes, r.m.G, s['cut_mm']); self.cut = self.tables.cut
         self.nets = set(nets)
+        self.fixed = {}             # net -> Geom of its fixed copper (only nets with an electrical class matter)
+        if fixed is not None:
+            want = {sh.get('net') for L, shp in fixed['shapes'].items() for sh in shp if sh.get('k') == 'seg'}
+            want = {n for n in want if n and n not in self.nets and not power(n)
+                    and (classes.budget(n) is not None or classes.edge(n) > 0)}
+            if want:
+                self.fixed = geoms_from_board(fixed, self.planes, want, power)
         self.victims = {n for n in nets if classes.budget(n) is not None}
         self.mult = {}              # net -> escalation weight (grows while it stays over budget)
         self._static = {}           # net -> (nl, NY, NX) float32 or None
@@ -560,19 +569,26 @@ class Loop:
         return self._static[n]
 
     def _xfield(self, m, L, k):
-        """xpm field (crosstalk per mm per 1 ns of rise, by distance) around net m's cells on router layer k"""
-        p = self.r.paths.get(m)
+        """xpm field (crosstalk per mm per 1 ns of rise, by distance) around net m's cells on router layer k
+        (a routed net's path, else its fixed copper)"""
+        gf = self.fixed.get(m) if m not in self.r.paths else None
+        p = gf if gf is not None else self.r.paths.get(m)
         key = (m, L)
         f = self._f.get(key)
         if f is not None and f[0] is p:
             return f
-        a = np.asarray(p, np.int64).reshape(-1, 3)
-        a = a[a[:, 0] == k]
+        if gf is not None:
+            c = gf.cells.get(L)
+            a = np.zeros((0, 3), np.int64) if c is None else np.stack([np.full(len(c[0]), k), c[0], c[1]], 1)
+        else:
+            a = np.asarray(p, np.int64).reshape(-1, 3)
+            a = a[a[:, 0] == k]
         if len(a) == 0:
             f = (p, 0, 0, None)
         else:
             j0, i0, D = _edt(a[:, 1], a[:, 2], self.r.NY, self.r.NX, self.cut)
-            _, _, xpm, _ = self.tables.get(L, self.r.netwl.get(m, {}).get(L) or self.r.netw.get(m) or 0.1)
+            w = gf.w.get(L) if gf is not None else self.r.netwl.get(m, {}).get(L) or self.r.netw.get(m)
+            _, _, xpm, _ = self.tables.get(L, w or 0.1)
             X = xpm[np.minimum(np.rint(D).astype(np.int64), len(xpm) - 1)].astype(np.float32)
             X[D > self.cut] = 0
             f = (p, j0, i0, X)
@@ -588,8 +604,9 @@ class Loop:
         out = None
         if st is not None:
             out = st[:, j0:j1, i0:i1].copy()
-        for m, p in self.r.paths.items():
-            if m == net or not p or self.power(m):
+        others = [m for m, p in self.r.paths.items() if p] + [m for m in self.fixed if m not in self.r.paths]
+        for m in others:
+            if m == net or self.power(m):
                 continue
             bm = self.cl.budget(m)
             sc = 0.0
@@ -623,7 +640,11 @@ class Loop:
         if not self.victims:
             return set(), 0
         G = self.geoms()
-        xt = crosstalk(G, self.planes, self.tables, self.cl, [n for n in self.victims if n in G], self.cut)
+        # the fixed copper couples too: a victim next to a fixed aggressor is over budget all the same (only the
+        # victim can move), and a fixed victim makes the routed net its aggressor
+        G.update({m: g for m, g in self.fixed.items() if m not in G})
+        fv = {m for m in self.fixed if self.cl.budget(m) is not None}
+        xt = crosstalk(G, self.planes, self.tables, self.cl, [n for n in self.victims | fv if n in G], self.cut)
         over = {}
         for n, x in xt.items():
             b = self.cl.budget(n)
@@ -631,11 +652,11 @@ class Loop:
             if worst > b:
                 over[n] = (worst / b, x['aggressor'])
         redo = set()
-        for n, (ratio, agg) in over.items():
+        for n, (ratio, agg) in list(over.items()):
+            if n not in self.nets and agg not in self.nets:
+                del over[n]; continue           # fixed against fixed: nothing this run can change
             self.mult[n] = min(64.0, self.mult.get(n, 1.0) * self.s['escalate'])
-            redo.add(n)
-            if agg:
-                redo.add(agg)
+            redo |= {x for x in (n, agg) if x in self.nets}
         self.last = xt
         self.stats['over'].append(len(over))
         score = sum(min(10.0, ratio) for ratio, _ in over.values())
