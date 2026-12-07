@@ -399,7 +399,10 @@ def apply(cfg, results, src, dst, ours=None):
     rp = os.path.splitext(dst)[0] + '.added.json'
     if os.path.exists(rp):
         os.remove(rp)
-    aj = {'assign': assigns_of(results), 'rip': all_rips(cfg, results), 'moves': all_moves(cfg, results),
+    from .ripup import apply_spec
+    ex = apply_spec(cfg, json.load(open(cfg['board_json'])), Rules(cfg['project'], cfg.get('rules')).netclass) \
+        if cfg.get('board_json') and os.path.exists(cfg['board_json']) else None
+    aj = {'assign': assigns_of(results), 'rip': all_rips(cfg, results), 'moves': all_moves(cfg, results), 'existing': ex,
           'results': unripped(results), 'neck': cfg.get('neck_regions', []), 'via': cfg.get('via', [0.35, 0.2]), 'dangling': cfg.get('drop_dangling', True), 'report': rp,
           'ours': [{k: r[k] for k in ('k', 'net', 'layer', 'a', 'b', 'x', 'y') if k in r} for r in (ours or [])]}
     p = os.path.join(cfg['out'], 'apply.json'); json.dump(aj, open(p, 'w'))
@@ -854,6 +857,8 @@ def run(cfg, a):
         sys.exit('fix the config first (pcb-router check)')
     cfg = dict(compile_config(cfg, base), board_json=cfg['board_json'])
     cy_moves = fix_courtyards(cfg, base)
+    from .ripup import resolve
+    resolve(cfg, cfg['board_json'], log)        # rip_existing.flagged: the checks run once, on the board as it is
     json.dump({k: v for k, v in cfg.items() if k != 'board_json'}, open(os.path.join(cfg['out'], 'compiled.json'), 'w'), indent=1)
     want = a.stages.split(',') if a.stages else None
     results = []
