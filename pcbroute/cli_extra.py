@@ -169,6 +169,8 @@ def _print_edit(cmd, r, as_json):
         print('%d fence vias (%s, via %.2f/%.2f) along %d RF nets; %d spots refused (copper, holes, edge)%s' % (
             len(r['vias']), r['net'], r['via'][0], r['via'][1], len(r['nets']), r['refused'],
             '' if r.get('out') else ' (dry run: nothing written)'))
+        if r.get('why'):
+            print('  refused for: ' + ', '.join('%s %d' % kv for kv in sorted(r['why'].items(), key=lambda kv: -kv[1])))
         for n, k in sorted(r['nets'].items()):
             print('  %-40s %d' % (n, k))
         if r.get('out'):
