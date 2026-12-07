@@ -236,10 +236,12 @@ def _pins_regex(bank, io, pads):
 
 # --- into a route.json ----------------------------------------------------------------------------------------
 
-def merge(cfg, res):
+def merge(cfg, res, keep_fixed=True):
     """cfg (a route.json dict) with res's groups as parts.<ref>.flexible. An existing group of the same name keeps
     its other keys (escape ...) and its bus:<name> entries; groups the generator does not make are kept as they
-    are. Returns (new cfg, [change lines])."""
+    are. keep_fixed: pins the existing group fixes stay fixed even when no pin rule asks for it (they are the
+    designer's intent: a net that must leave the BGA on one side, a test pad); False drops them.
+    Returns (new cfg, [change lines])."""
     import copy
     cfg = copy.deepcopy(cfg)
     part = cfg.setdefault('parts', {}).setdefault(res['part'], {})
@@ -255,6 +257,15 @@ def merge(cfg, res):
             bus = [s for s in (o.get('nets') if isinstance(o.get('nets'), list) else [o.get('nets')]) if s and s.startswith('bus:')]
             if bus:
                 n['nets'] = bus + n['nets']
+            mine = [b for b in o.get('fixed', []) if b not in n['fixed']]
+            if keep_fixed and mine:
+                n['fixed'] = sorted(set(n['fixed']) | set(mine), key=_ballsort)
+                g['fixed'] = n['fixed']
+                changes.append('%s: kept fixed from the config (no pin rule asks for it; --replace-fixed drops it): %s' % (
+                    n['name'], ', '.join(sorted(mine, key=_ballsort))))
+                for d in res['decisions']:
+                    if d['ball'] in mine and d.get('group') == n['name'] and d['decision'] == 'flexible':
+                        d.update(decision='fixed', reason='fixed in the existing route.json (designer\'s choice, not a pin rule)')
             changes += diff_group(o, n)
         else:
             changes.append('%s: new group (%d nets, fixed %s)' % (g['name'], len(g['nets']), ', '.join(g['fixed']) or 'none'))

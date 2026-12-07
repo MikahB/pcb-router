@@ -742,7 +742,7 @@ def fpga_pinout(pinout: str, banks: list[str] | None = None) -> dict:
 @mcp.tool(annotations=WRITE_OUT)
 def fpga_swap_groups(pinout: str, xdc: str, board: str | None = None, ref: str | None = None,
                      critical: list[str] | None = None, pairs: str = 'fixed', clocks: str = 'fixed',
-                     write_to: str | None = None) -> dict:
+                     write_to: str | None = None, keep_fixed: bool = True) -> dict:
     """The FPGA pin-swap groups for route.json (parts.<ref>.flexible), generated from the package pinout file, the
     XDC and the board instead of written by hand: one flexible group per I/O bank and I/O standard; fixed: clock
     inputs on clock-capable pins (create_clock, or named like a clock), transceiver and reference-clock pins,
@@ -755,7 +755,9 @@ def fpga_swap_groups(pinout: str, xdc: str, board: str | None = None, ref: str |
     nets and know the free pins; no KiCad needed). ref: the FPGA's reference (default: found by its balls).
     pairs: fixed | move (P on P pins, N on N; the router does not keep partners together, so check after).
     clocks: fixed | allow (other clock-capable pins of the same class in the bank). write_to: a route.json to merge
-    the groups into (same-named groups keep their escape settings and bus: entries); written only without errors."""
+    the groups into (same-named groups keep their escape settings and bus: entries, and their fixed pins unless
+    keep_fixed is false: a designer's fixed pin may have a routing reason no pin rule knows); written only without
+    errors."""
     from .fpga.xdc import read_xdc
     from .fpga.groups import generate, merge
     if pairs not in ('fixed', 'move') or clocks not in ('fixed', 'allow'):
@@ -773,7 +775,7 @@ def fpga_swap_groups(pinout: str, xdc: str, board: str | None = None, ref: str |
     if write_to:
         dst = _path(write_to, 'write_to', must_exist=False)
         cfg = _read_json(dst, {}) if os.path.exists(dst) else {}
-        cfg, res['changes'] = merge(cfg, res)
+        cfg, res['changes'] = merge(cfg, res, keep_fixed=keep_fixed)
         if not res['errors']:
             with open(dst, 'w') as f:
                 json.dump(cfg, f, indent=2); f.write('\n')

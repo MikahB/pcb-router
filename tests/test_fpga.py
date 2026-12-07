@@ -193,7 +193,11 @@ def test_groups_from_board_and_merge(pkg, tmp_path):
     fl = {x['name']: x for x in new['parts']['U7']['flexible']}
     assert fl['bank34']['escape'] == {'min_ring': 2} and fl['bank34']['nets'][0] == 'bus:ad'
     assert 'mine' in fl and new['parts']['U7']['escape'] == {'via_in_pad': True}
-    assert 'bank34: no longer fixed K6' in changes
+    assert fl['bank34']['fixed'] == ['K6', 'P4']                                   # the designer's K6 stays
+    assert any('kept fixed from the config' in c and 'K6' in c for c in changes)
+    assert by_port(r)['ctl_a']['decision'] == 'fixed' and 'designer' in by_port(r)['ctl_a']['reason']
+    new2, changes2 = merge(cfg, generate(pkg, parse_xdc(XDC), p, ref), keep_fixed=False)
+    assert {g['name']: g for g in new2['parts']['U7']['flexible']}['bank34']['fixed'] == ['P4'] and 'bank34: no longer fixed K6' in changes2
     assert cfg['parts']['U7']['flexible'][0]['fixed'] == ['P4', 'K6']             # the input is left alone
     # the schema accepts what the generator writes
     import jsonschema

@@ -24,6 +24,8 @@ def add_parsers(sub):
                    help='clock inputs: fixed (default) or allow (other clock-capable pins of their class in the bank)')
     s.add_argument('--write', metavar='ROUTE_JSON', help='merge the groups into this route.json (parts.<ref>.flexible); '
                                                          'groups of the same name keep their escape settings and bus: entries')
+    s.add_argument('--replace-fixed', action='store_true', help='with --write: drop fixed pins of the existing groups that no pin '
+                   'rule asks for (default: they stay, as the designer\'s intent)')
     s.add_argument('--report', metavar='MD', help='write the decisions as Markdown')
     s.add_argument('--json', action='store_true', help='print the full result as JSON')
     s = sub.add_parser('fpga-check', help='check pin constraints against the package (after pin swaps, before Vivado): '
@@ -70,14 +72,14 @@ def dispatch(a):
             except ValueError as e:
                 raise SystemExit(str(e))
         res = generate(pkg, cons, pads, ref, critical=a.critical, pairs=a.pairs, clocks=a.clocks)
-        if a.report:
-            open(a.report, 'w').write(report_md(res))
         if a.write:
             cfg = json.load(open(a.write)) if os.path.exists(a.write) else {}
-            cfg, changes = merge(cfg, res)
+            cfg, changes = merge(cfg, res, keep_fixed=not a.replace_fixed)
             res['changes'] = changes
             if not res['errors']:
                 json.dump(cfg, open(a.write, 'w'), indent=2); open(a.write, 'a').write('\n')
+        if a.report:
+            open(a.report, 'w').write(report_md(res))
         if a.json:
             print(json.dumps(res, indent=1))
         else:

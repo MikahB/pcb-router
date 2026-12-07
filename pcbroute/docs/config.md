@@ -274,8 +274,9 @@ What it decides, per port, with the reason in the output (`--report` writes them
 | `--critical REGEX` | ports or nets that must stay (timing-critical, a fixed placement elsewhere) |
 
 `--write route.json` merges the groups into `parts.<ref>.flexible`: a group of the same name keeps its
-`escape` settings and its `bus:<name>` entries, groups it doesn't make stay as they are, and every change
-is printed. Nothing is written when there are errors.
+`escape` settings, its `bus:<name>` entries and its `fixed` pins (a pin you fixed for a routing reason, say a
+net that must leave the BGA on one side, stays fixed; `--replace-fixed` drops those), groups it doesn't make
+stay as they are, and every change is printed. Nothing is written when there are errors.
 
 After the run, `pcb-router sync ... --xdc pins.xdc --pinout pkg.txt` moves the PACKAGE_PINs and checks the
 new constraints against the package before it writes anything; `pcb-router fpga-check --pinout pkg.txt
