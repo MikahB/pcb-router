@@ -28,7 +28,19 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   - `widths`: one track width per net (its class's), neck-downs at pads aside;
   - `diff_pairs`: length match, coupled length at the class gap, pair width.
 
-  Findings are grouped by impact: blocks manufacture, assembly risk, cosmetic or review.
+  - `slivers`: pours broken into pieces under 1 mm² or 0.3 mm wide, and pieces held by a single via;
+  - `via_in_pad`: vias in pads only on BGA balls, exposed pads and RF ground pads (a dog-bone elsewhere), and a
+    warning when the fab order does not fill and cap them (`fab.house`, `fab.filled_vias`; JLC does from 6 layers);
+  - `via_pad`: vias closer than a preferred 0.15 mm to a pad of another net;
+  - `geometry`: T-junctions, odd angles, arcs, acid traps and collinear segments, counted;
+  - `assembly`: fiducials, and one paste opening over a large exposed pad;
+  - `diff_pairs` also checks PCIe care: the same vias and length per layer on P and N, a ground return via by
+    every signal via, a symmetric fan-out that keeps the gap;
+  - `reference`: `prefer_ground` (a power plane is a weaker reference) and `avoid_split` (a class stays off layers
+    next to a split plane; the router keeps it off them).
+
+  Findings are grouped by impact: blocks manufacture, assembly risk, cosmetic or review. `pcb-router dfm` lists what
+  an assembler would flag, ranked the same way.
 - `pcb-router silk`: a copy of the board with reference texts moved, shrunk or hidden so none sits over
   pads, other silkscreen or the board edge, labels shown on connectors, LEDs and test points, and silkscreen
   lines cut back from pads. The silk check now also reports silkscreen over silkscreen.
