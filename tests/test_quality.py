@@ -59,3 +59,31 @@ def test_user_facing_parts_need_a_label():
     res = run(f, silk={})
     assert res['silk']['unlabelled'] == ['D3']             # J1 shows its reference, SW1 has a text next to it
     assert run(f, silk={'skip_refs': ['^D3$']})['silk']['unlabelled'] == []
+
+
+# --- courtyards ------------------------------------------------------------------------------------------------------
+
+def test_courtyard_overlap_and_min_gap():
+    f = facts(footprints=[fp('C1', 5, 5), fp('C2', 5.8, 5),           # overlap by 0.2 mm
+                          fp('C3', 10, 5), fp('C4', 11.1, 5),         # 0.1 mm apart
+                          fp('C5', 15, 5), fp('C6', 15.2, 5, side='B'),   # other side: fine
+                          fp('C7', 3, 8, crtyd=False)])
+    res = run(f, courtyard={})
+    assert res['courtyard']['overlaps'] == [['C1', 'C2']]
+    assert [x['severity'] for x in only(res, 'courtyard') if 'courtyards overlap' in x['text']] == ['error']
+    assert res['courtyard']['missing'] == ['C7'] and res['courtyard']['close'] == []
+    res = run(f, courtyard={'min_gap': 0.25})
+    assert res['courtyard']['close'] == [['C3', 'C4']]
+
+
+def test_courtyard_fixer_keeps_the_gap_when_there_is_room():
+    from tests.test_courtyard import board
+    plain = courtyard.moves(board(), [('J1', 'R1')])
+    spaced = courtyard.moves(board(), [('J1', 'R1')], gap=0.2)
+    assert plain[0]['ref'] == spaced[0]['ref'] == 'R1'
+    assert spaced[0]['dx'] <= plain[0]['dx'] - 0.15                  # moved further left, 0.2 mm clear of J1
+    # no room for the gap (a wall of parts on the left): it still clears the overlap
+    b = board()
+    b['footprints'].append({'ref': 'U2', 'x': 5.0, 'y': 10.0, 'rot': 0, 'side': 'F', 'crtyd': [4.0, 8.0, 6.9, 12.0], 'locked': True})
+    mv = courtyard.moves(b, [('J1', 'R1')], gap=0.5, rotate=False)
+    assert mv and mv[0]['ref'] == 'R1'

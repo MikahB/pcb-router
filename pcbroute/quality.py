@@ -29,7 +29,7 @@ DIFF_PAIRS = {'pairs': 'auto', 'suffixes': None, 'gap_tol': 0.03, 'width_tol': 0
               'max_uncoupled': 3.0, 'step': 0.1, 'per_class': {}}
 GATE = {'fail_on': ['shorting_items', 'tracks_crossing', 'track_dangling', 'via_dangling', 'clearance',
                     'hole_clearance', 'copper_edge_clearance', 'hole_to_hole'], 'unconnected': False, 'exit_code': 3}
-DEFAULTS = {'silk': SILK}
+DEFAULTS = {'silk': SILK, 'courtyard': COURTYARD}
 
 KICAD_MODELS = ['/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels', '/usr/share/kicad/3dmodels',
                 '/usr/local/share/kicad/3dmodels', r'C:\Program Files\KiCad\share\kicad\3dmodels']
@@ -131,3 +131,37 @@ def check_silk(facts, C, out):
             res['unlabelled'].append(f['ref'])
             _flag(out, 'silk', 'warning', '%s (%s) is user-facing and has no silkscreen label: show its reference or put '
                   'a text within %.1f mm' % (f['ref'], f.get('value', ''), C['label_reach']), (f['x'], f['y']), ref=f['ref'])
+
+
+# --- courtyards -----------------------------------------------------------------------------------------------------
+
+def check_courtyard(facts, C, out):
+    from shapely import STRtree
+    fps = facts['footprints']
+    polys = [_cpoly(f) for f in fps]
+    tree = STRtree(polys)
+    res = out.setdefault('courtyard', {'overlaps': [], 'close': [], 'missing': []})
+    if C.get('missing'):
+        for f in fps:
+            if 'crtyd' in f and not f['crtyd']:         # (facts without courtyards at all: older extracts, tests)
+                res['missing'].append(f['ref'])
+                _flag(out, 'courtyard', 'warning', '%s has no courtyard: the overlap check uses its outline box' % f['ref'],
+                      (f['x'], f['y']), ref=f['ref'])
+    gap = C.get('min_gap') or 0.0
+    for i, f in enumerate(fps):
+        for j in tree.query(polys[i].buffer(gap) if gap else polys[i], 'intersects'):
+            j = int(j)
+            if j <= i or fps[j]['side'] != f['side']:
+                continue
+            a = polys[i].intersection(polys[j]).area
+            pr = (f['ref'], fps[j]['ref'])
+            at = polys[i].intersection(polys[j]).representative_point() if a > 0 else polys[i].centroid
+            if a > 1e-4:
+                res['overlaps'].append(list(pr))
+                _flag(out, 'courtyard', 'error', '%s and %s: courtyards overlap (%.3f mm2)' % (pr + (a,)), (at.x, at.y), refs=list(pr))
+            elif gap:
+                d = polys[i].distance(polys[j])
+                if d < gap - 1e-6:
+                    res['close'].append(list(pr))
+                    _flag(out, 'courtyard', 'warning', '%s and %s: courtyards %.2f mm apart, the minimum is %.2f mm' % (
+                        pr + (d, gap)), (at.x, at.y), refs=list(pr))

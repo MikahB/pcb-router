@@ -797,7 +797,10 @@ def fix_courtyards(cfg, base):
     prs = [p for p in prs if not set(p) & taken]
     from .rules import Rules
     R = Rules(cfg['project'])
-    mv = courtyard.moves(copy.deepcopy(base), prs, clearance=R.min_clearance, max_move=2.0, clear=R.clearance)
+    from .layoutrules import settings
+    S = settings(cfg) or {}
+    gap = (S.get('courtyard') or {}).get('min_gap') or 0.0
+    mv = courtyard.moves(copy.deepcopy(base), prs, clearance=R.min_clearance, max_move=2.0, clear=R.clearance, gap=gap)
     for m in mv:
         log('courtyards: %s moved by (%.2f, %.2f)%s, clear of %s' % (
             m['ref'], m['dx'], m['dy'], ', turned %d deg' % m['rot'] if m['rot'] else '',
