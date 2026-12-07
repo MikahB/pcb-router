@@ -67,6 +67,11 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 - `sync --pinout`: the updated XDC is checked against the package file, and nothing is written when the
   check fails.
 - MCP tools `fpga_pinout`, `fpga_swap_groups`, `fpga_pin_check`; `sync` takes `pinout`.
+- `electrical` (route.json): net classes with a target impedance, rise time, crosstalk budget, current
+  and return-path weight. The width per layer comes from the stack-up; crosstalk, plane gaps and loop
+  area are routing costs, and nets over their crosstalk budget are routed again. report.md gets an
+  "Electrical" section (`electrical.json`), and `pcb-router em-check` reports any board. Closed-form
+  models, checked against a 2D field solver (`pcb-router docs electrical`).
 
 ## 0.1.0a1
 

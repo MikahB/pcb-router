@@ -89,7 +89,8 @@ def finish_summary(cfg, report, log=print):
         text = open(md).read()
     except OSError:
         return L
-    section = [HEADING, ''] + ['- ' + line for line in L] + ['', ''] + decoupling(cfg, report, log) + layout(cfg, report, log)
+    section = ([HEADING, ''] + ['- ' + line for line in L] + ['', ''] + decoupling(cfg, report, log) + layout(cfg, report, log)
+               + electrical(cfg, report, log))
     lines = text.split('\n')
     at = next((i for i, x in enumerate(lines) if x.startswith('## ')), len(lines))
     with open(md, 'w') as f:
@@ -141,3 +142,29 @@ def layout(cfg, report, log=print):
         json.dump(res, f, indent=1)
     log('LAYOUT RULES: %s' % ('nothing flagged' if not res['flags'] else '%d to look at (report.md, layout.json)' % len(res['flags'])))
     return [LAYOUT_HEADING, ''] + layoutrules.report_lines(res) + ['', '']
+
+
+ELECTRICAL_HEADING = '## Electrical'
+
+
+def electrical(cfg, report, log=print):
+    """the Electrical section: per net of an `electrical` class its impedance, worst crosstalk and aggressor, R,
+    return-path breaks and loop area on the result (also electrical.json; pcb-router em-check). Only with an
+    `electrical` config; a failure is one line"""
+    from .emaware import settings, check_lines
+    final = (report or {}).get('final')
+    if settings(cfg) is None or not final or not os.path.exists(final):
+        return []
+    try:
+        from .boardedit import em_check
+        res = em_check(final, cfg)
+    except Exception as e:          # the routed board is written: a failing check must not hide it
+        log('electrical check failed: %s' % e)
+        return [ELECTRICAL_HEADING, '', 'The check failed: %s (pcb-router em-check %s)' % (e, final), '', '']
+    import json
+    with open(os.path.join(cfg['out'], 'electrical.json'), 'w') as f:
+        json.dump(res, f, indent=1)
+    over = [n for n, e in res['nets'].items() if e.get('xtalk_over')]
+    log('ELECTRICAL: %d nets checked, %s' % (len(res['nets']), 'all within their crosstalk budget' if not over else
+                                              '%d over their crosstalk budget (report.md, electrical.json)' % len(over)))
+    return [ELECTRICAL_HEADING, ''] + check_lines(res) + ['', '']

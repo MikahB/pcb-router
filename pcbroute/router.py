@@ -114,6 +114,8 @@ class Router:
         self.own_cost = {}           # net -> (cells (n, 3), costs): static cost (in B) this net doesn't pay (its own via spots)
         self.net_forbid = {}         # net -> (fine (nl, FH, FW) bool, coarse via (NY, NX) bool): layout-rule keep-outs
         self.net_extra = {}          # net -> (nl, NY, NX) float32: layout-rule cost on top of Hc (set_net_rules)
+        self.net_cost = None         # net_cost(net, box) -> (nl, box h, box w) float32 extra cost per cell, or None
+        self.em = None               # em.after_pass(router, it) -> (nets to route again, score): electrical checks (emaware.Loop)
         self.block = None            # object with key(net) and mask(net) -> bool (nl, FH, FW) extra keep-outs
         #                              (optional mask_box / via_mask_box(net, j0, j1, i0, i1): the same inside a fine box)
         self.paths = {}; self._sflat = {}; self._bkey = {}; self._grow = {}
@@ -594,18 +596,22 @@ class Router:
                 self.stats['reach_none'] += 1
                 return None
         self.stats['astar'] += 1
+        if self.net_cost is not None:
+            ec = self.net_cost(net, box)
+            if ec is not None:
+                Hc = np.ascontiguousarray(Hc + ec, np.float32)      # a new array: self.Hc stays as it is
         oc = self.own_cost.get(net)
         if oc is not None:
             C, V = oc
             if off is not None:
                 k = (C[:, 1] >= j0) & (C[:, 1] < j1) & (C[:, 2] >= i0) & (C[:, 2] < i1)
                 C = C[k] - np.array([0, j0, i0], np.int64); V = V[k]
-            np.subtract.at(Hc, (C[:, 0], C[:, 1], C[:, 2]), V)
+            np.subtract.at(Hc, (C[:, 0], C[:, 1], C[:, 2]), V)     # restored below when Hc is self.Hc
         try:
             p = _astar(FB, U, Hc, self.LF, self.DM, VM, usev, float(self.viacost), S,
                        T[:, 0].copy(), T[:, 1].copy(), T[:, 2].copy(), float(pres), float(self.turn), float(self.astar_w), hard)
         finally:
-            if oc is not None and off is None:
+            if oc is not None and off is None and Hc is self.Hc:
                 np.add.at(Hc, (C[:, 0], C[:, 1], C[:, 2]), V)
         if len(p) == 0:
             if mk is not None:
@@ -814,6 +820,7 @@ class Router:
         pres = pres0; order = list(nets); best = None; t0 = time.time(); since = 0; self.escalations = 0
         tm = collections.Counter(); force_full = True; conf = {}; routed = 0; it = -1
         stalls = 0; frozen = set(); frozen_until = -1; fails = collections.Counter()
+        em_redo = set(); em_best = None; em_since = 0; patience = getattr(self.em, 's', {}).get('patience', 8) if self.em else 0
         for it in range(iters):
             if stop is not None and it and stop():
                 if log:
@@ -824,7 +831,7 @@ class Router:
             if full:
                 todo = order
             else:
-                want = {n for n in nets if n not in self.paths} | set(conf)
+                want = {n for n in nets if n not in self.paths} | set(conf) | (em_redo & set(nets))
                 if self.block:
                     for n in nets:
                         if n not in want and n in self.paths and self._bkey.get(n) != self.block.key(n):
@@ -854,18 +861,32 @@ class Router:
                     frozen = set(); fails.clear()
             pairs, cells = self.pairs()
             score = cells + 1000 * len(failed)
-            since = 0 if best is None or score < best['score'] else since + 1
-            if best is None or score < best['score']:
+            legal = score; em_score = 0.0
+            if self.em is not None:
+                # electrical: the victims over their crosstalk budget (and their worst aggressors) go again next
+                # pass. Passes compare (legal score, electrical score): legality always comes first
+                em_redo, em_score = self.em.after_pass(self, it)
+                if legal == 0:
+                    em_since = 0 if em_best is None or em_score < em_best else em_since + 1
+                    em_best = em_score if em_best is None else min(em_best, em_score)
+            key = (score, em_score)
+            bkey = None if best is None else (best['score'], best.get('em', 0.0))
+            since = 0 if best is None or key < bkey else since + 1
+            if best is None or key < bkey:
                 stalls = 0
-            if best is None or score < best['score'] or (score == best['score'] and self.total_len() < best['len']):
+            if best is None or key < bkey or (key == bkey and self.total_len() < best['len']):
                 best = {'score': score, 'cells': cells, 'failed': list(failed), 'paths': {n: list(p) for n, p in self.paths.items()},
-                        'state': state() if state else None, 'it': it, 'len': self.total_len()}
+                        'state': state() if state else None, 'it': it, 'len': self.total_len(), 'em': em_score}
             td = time.time(); tm['score'] += td - tc
             if log and (it % 10 == 0 or score == 0):
                 log('iter %d failed %d overlap %d pairs %d best %d %.0fs %s (pass %.2fs, %d nets %s)' % (
                     it, len(failed), cells, len(pairs), best['score'], time.time() - t0, [f.split('/')[-1] for f in failed],
                     td - ta, len(todo), 'full' if full else 'incremental'))
-            if score == 0:
+            if score == 0 and em_score == 0:
+                break
+            if self.em is not None and legal == 0 and em_since >= patience:
+                if log:
+                    log('stopping at %d: legal, electrical score %.2f not better for %d passes' % (it, em_best, patience))
                 break
             if on_iter:
                 on_iter(self, pairs, failed, it)

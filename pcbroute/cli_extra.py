@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DOCS = {
     'config': ('docs/config.md', 'the route.json reference: every key, its default and what it does'),
     'llm': ('docs/writing-a-config-with-an-llm.md', 'how to have an LLM or agent write route.json from the board facts'),
+    'electrical': ('docs/electrical.md', 'electrical awareness: impedance, crosstalk, current and return-path costs, em-check'),
     'troubleshooting': ('docs/troubleshooting.md', 'reading a run, and which config key to change for what is left'),
     'schema': ('schema/route.schema.json', 'the JSON schema of route.json (check validates against it)'),
     'library-schema': ('schema/library.schema.json', 'the JSON schema of a pin-name library file'),
@@ -25,7 +26,7 @@ def read_doc(name):
 
 
 def add_parsers(sub):
-    s = sub.add_parser('docs', help='print the packaged docs: config (route.json reference), llm, troubleshooting, schema')
+    s = sub.add_parser('docs', help='print the packaged docs: config (route.json reference), electrical, llm, troubleshooting, schema')
     s.add_argument('name', nargs='?', choices=sorted(DOCS), help='which one; without it, the list')
     s.add_argument('--path', action='store_true', help='print the file path instead of the text')
     s = sub.add_parser('mcp', help='run the MCP server (stdio) for AI agents (Claude Code, Claude Desktop, Cursor ...)')
@@ -36,7 +37,7 @@ def add_parsers(sub):
     fpga_cli.add_parsers(sub)
 
 
-EDITS = ('viaspot', 'near', 'decap-check', 'layout-check', 'dfm', 'drc-gate', 'stubs', 'silk', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
+EDITS = ('viaspot', 'near', 'decap-check', 'em-check', 'layout-check', 'dfm', 'drc-gate', 'stubs', 'silk', 'fence', 'rip-drc', 'swap-footprint', 'move-part', 'swap-pin', 'add-via', 'add-track', 'straighten', 'sync')
 
 
 def _xy(s):
@@ -73,6 +74,10 @@ def add_edit_parsers(sub):
     s.add_argument('--bulk-mm', type=float, help='larger caps get a warning past this (default 8)')
     s.add_argument('--small-uf', type=float, help='decoupling caps up to this many uF (default 1)')
     s.add_argument('--all', action='store_true', help='list every cap and pin, not only the flags')
+    s = sub.add_parser('em-check', help='electrical report per net: impedance, crosstalk and its aggressor, R, return path (read-only)')
+    common(s, out=False)
+    s.add_argument('--nets', help='also these nets (regex), on top of the nets of the config\'s electrical classes')
+    s.add_argument('--limit', type=int, default=60, help='rows in the table (default 60; --json has all)')
     s = sub.add_parser('layout-check', help='the layout rules (keep-out regions per net class, reference planes, RF via '
                        'fences, group spacing, RF ground pads) on a board (read-only)')
     common(s, out=False)
@@ -180,6 +185,10 @@ def _print_edit(cmd, r, as_json):
             print('power pins (not on area arrays): nearest cap of the net')
             for p in r['pins']:
                 print('  %-10s %-12s %s' % (p['pin'], p['net'], '%s %.1f mm' % (p['cap'], p['mm']) if p['cap'] else 'none'))
+        return
+    if cmd == 'em-check':
+        from .emaware import check_lines
+        print('\n'.join(check_lines(r, r.get('_limit', 60))))
         return
     if cmd == 'layout-check':
         from .layoutrules import report_lines
@@ -317,6 +326,9 @@ def dispatch_edit(a):
             cfg['decap'] = d
             r = E.decap_check(a.board, cfg=cfg)
             r['_all'] = a.all
+        elif a.cmd == 'em-check':
+            r = E.em_check(a.board, cfg=cfg, nets=a.nets)
+            r['_limit'] = a.limit
         elif a.cmd == 'silk':
             cfg = dict(cfg or {})
             if a.rules:
