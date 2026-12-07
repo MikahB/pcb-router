@@ -9,6 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DOCS = {
     'config': ('docs/config.md', 'the route.json reference: every key, its default and what it does'),
     'llm': ('docs/writing-a-config-with-an-llm.md', 'how to have an LLM or agent write route.json from the board facts'),
+    'electrical': ('docs/electrical.md', 'electrical awareness: impedance, crosstalk, current and return-path costs, em-check'),
     'troubleshooting': ('docs/troubleshooting.md', 'reading a run, and which config key to change for what is left'),
     'schema': ('schema/route.schema.json', 'the JSON schema of route.json (check validates against it)'),
     'library-schema': ('schema/library.schema.json', 'the JSON schema of a pin-name library file'),
@@ -25,7 +26,7 @@ def read_doc(name):
 
 
 def add_parsers(sub):
-    s = sub.add_parser('docs', help='print the packaged docs: config (route.json reference), llm, troubleshooting, schema')
+    s = sub.add_parser('docs', help='print the packaged docs: config (route.json reference), electrical, llm, troubleshooting, schema')
     s.add_argument('name', nargs='?', choices=sorted(DOCS), help='which one; without it, the list')
     s.add_argument('--path', action='store_true', help='print the file path instead of the text')
     s = sub.add_parser('mcp', help='run the MCP server (stdio) for AI agents (Claude Code, Claude Desktop, Cursor ...)')
