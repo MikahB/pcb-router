@@ -205,7 +205,7 @@
       },
       {
         "netclass": "RF_50",
-        "pattern": "RADIO_RFO"
+        "pattern": "RADIO_RF"
       },
       {
         "netclass": "RF_50",

@@ -92,7 +92,7 @@ board is never written; the copy is `<out>/work.kicad_pcb`, rebuilt only when th
 ```json
 "zones": [
   {"net": "+1V8", "layer": "In4.Cu", "poly": [[3.6, 63.0], [7.2, 63.0], [7.2, 64.8], [3.6, 64.8]]},
-  {"net": "+1V3_D", "layer": "In4.Cu", "poly": [[8, 20], [14, 20], [14, 24], [8, 24]], "priority": 3, "template": "none", "clearance": 0.25}
+  {"net": "+1V1_D", "layer": "In4.Cu", "poly": [[8, 20], [14, 20], [14, 24], [8, 24]], "priority": 3, "template": "none", "clearance": 0.25}
 ]
 ```
 

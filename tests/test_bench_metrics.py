@@ -20,7 +20,7 @@ stage main: 2 scenarios on 6 workers
   no escape for slot U1 V8
   no reserve escape for U1 A3 SPI_CS
   no reserve escape for U1 B4 SPI_D2
-  no escape for U2 M5 BUS_P0_D2
+  no escape for U2 M5 BUS_DA2
 stage main: best lsa/1 failed [] conflicts 0 (33s)
 main: exact check 3 violations
 unblock round 0: 2 nets cannot route even alone: ['PCIE_PER0_N_C', 'JTAG_TCK']
@@ -133,4 +133,4 @@ def test_make_board_defaults_cover_variant_keys():
             assert isinstance(v, type(mb.DEFAULTS[k])) or (isinstance(v, int) and isinstance(mb.DEFAULTS[k], float)), (name, k)
     # the two-bus split: data nets on one bus, everything else on the other
     import re
-    assert re.match(mb.DATA_BUS, 'BUS_P0_D11') and not re.match(mb.DATA_BUS, 'BUS_DATA_CLK_P')
+    assert re.match(mb.DATA_BUS, 'BUS_DA11') and re.match(mb.DATA_BUS, 'BUS_DB0') and not re.match(mb.DATA_BUS, 'BUS_DIR')

@@ -34,7 +34,7 @@ VARIANTS = {
     # the hotspots of a dense edge-card board: flash in the strip beside U1 behind series resistors and plane vias, an
     # RF pair fenced in under U2, LDO islands, a THT JTAG header and test points by a clock, edge-card outline
     'hotspots': {'flash': 'edge', 'flash_series': 3, 'strip_vias': 6, 'rf_fence': True, 'ldos': 2, 'jtag_header': True,
-                 'outline': 'm2', 'decaps_u1': 60, 'decaps_u2': 30, 'leds': 1},
+                 'outline': 'card', 'decaps_u1': 60, 'decaps_u2': 30, 'leds': 1},
 }
 IGNORE = ('silk', 'lib_', 'text_', 'starved_thermal', 'isolated_copper', 'courtyards_overlap', 'solder_mask')
 POWER = ['^GND$', '^/?[AD]?GND', r'^\+', '^/?V(CC|DD)']           # the router's power patterns (config.POWER)

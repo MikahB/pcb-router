@@ -3,9 +3,10 @@
 `make_board.py` generates a board modelled on a dense FPGA + converter card, so the router can be
 measured on something realistic without a private design:
 
-- **U1**, an Artix-7 XC7A35T in CSG325 (0.8 mm), with the real pinout from KiCad's symbol library,
-  near the edge connector. PCIe pairs run from the connector to its transceivers.
-- **U2**, a 144-ball 0.8 mm converter BGA (synthetic pinout) at the far end: a parallel bus to U1
+- **U1**, an Artix-7 in CSG325 (0.8 mm), with the real pinout from KiCad's symbol library (XC7A50T by
+  default; `fpga` picks another CSG325 part, they share one pinout), near the edge connector. PCIe pairs run from the connector to its transceivers.
+- **U2**, a 144-ball 0.8 mm converter BGA (synthetic pinout: two 12-bit data ports, LVDS clock and frame
+  pairs, SPI and control pins) at the far end: a parallel bus to U1
   bank 34 (bank 15 too when the bus is wider), RF pairs to baluns, loop pairs to caps on the bottom.
 - Bottom-side decaps under both BGAs, peripherals in the corridor between them (SPI flash on the
   configuration pins, a radio QFN, an oscillator, regulators, LEDs, a fan switch, JTAG pads), and
@@ -50,9 +51,9 @@ Variants for the roadmap's measurements ([ROADMAP.md](../ROADMAP.md)):
 |---|---|---|
 | `planes_off` | `"planes": false` in route.json | control for the plane-via planner |
 | `split_planes` | an island for every +1V8 / +1V2 / +3V3 ball cluster under U1, one per ball where a cluster holds another rail's ball | plane vias with split planes |
-| `rail_names` | rails named VCCINT, VCCO_34, MGTAVTT, VCC3V3, AVDD_1V3, DVDD_1V3; U2's ground AGND with its own islands on the ground layers | power-net classification (MGTAVTT and *VDD_1V3 match no pattern: only their plane zones make them power; the bench's power count misses them on purpose) |
+| `rail_names` | rails named VCCINT, VCCO_34, MGTAVTT, VCC3V3, AVDD_1V1, DVDD_1V1; U2's ground AGND with its own islands on the ground layers | power-net classification (MGTAVTT and *VDD_1V1 match no pattern: only their plane zones make them power; the bench's power count misses them on purpose) |
 | `pairs_series` | 2 PCIe lanes, TX and RX pairs each through AC-coupling caps | pairs through series parts |
-| `big` | 60 bus nets as two buses: data (P0/P1) on bank 34, the rest on bank 15 | run time, seconds per pass, memory |
+| `big` | 60 bus nets as two buses: data (DA/DB) on bank 34, the rest on bank 15 | run time, seconds per pass, memory |
 | `hotspots` | the hotspots of a dense edge-card board, see below | a few nets left in known clusters, for hotspot work |
 
 ### `hotspots`
@@ -65,14 +66,14 @@ generator knobs (all off by default) that copy the places a dense 8-layer edge-c
   last ball column; `strip_vias=6`: a picket of plane vias (GND / +3V3 / +1V8, 0.9 mm apart) between them
   and the flash. CCLK starts deep inside the ball field.
 - `rf_fence`: an RF pair (`RF_P5D_*`, netclass `RF_INNER`) on U2's inner balls F10 / F11, ringed by
-  +1V3_D and GND balls; GND vias on its upper via sites, 0402-size caps on the bottom over the lower ones,
+  +1V1_D and GND balls; GND vias on its upper via sites, 0402-size caps on the bottom over the lower ones,
   bias inductors and caps beyond U2's edge and a picket of GND vias with one gap before its balun (T6, bottom).
 - `ldos=2`: LDOs with their own islands on the power layer: +1V5 for U2's IF balls (an island per ball, to
   join to the LDO's) and +2V5 for the radio.
 - `jtag_header`: a THT 1.27 mm 2x5 JTAG header and a row of THT test points between U1 and the connector,
   and a second oscillator in the corner whose clock (`CLK_REF`, a fixed bank-14 clock pin at U1's bottom right)
   has to pass them and the PCIe pairs.
-- `outline=m2`: chamfered corners, a half-moon notch at the far end and a key notch beside the connector.
+- `outline=card`: chamfered corners, a half-moon notch at the far end and a key notch beside the connector.
 - More decaps under the BGAs (`decaps_u1=60`, `decaps_u2=30`) and one LED.
 
 ```

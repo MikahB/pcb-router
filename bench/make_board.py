@@ -1,8 +1,10 @@
 # make_board.py : generate a test board for pcb-router, modelled on a dense FPGA + converter card:
-#   - U1: Artix-7 XC7A35T in CSG325 (0.8 mm, the real pinout from KiCad's symbol library), near the
-#     edge connector, with PCIe pairs from the connector to its transceivers;
-#   - U2: a 144-ball 0.8 mm converter BGA at the far end, with a parallel bus to U1 bank 34 (and 15 when
-#     the bus is wider than a bank), RF pairs to baluns on top and loop pairs to caps on the bottom;
+#   - U1: an Artix-7 in CSG325 (0.8 mm, the real pinout from KiCad's symbol library; `fpga` picks the part, and
+#     the CSG325 parts share one pinout), near the edge connector, with PCIe pairs from the connector to its
+#     transceivers;
+#   - U2: a 144-ball 0.8 mm converter BGA at the far end (a synthetic pinout: two 12-bit data ports, LVDS clock and
+#     frame pairs, SPI and control pins), with a parallel bus to U1 bank 34 (and 15 when the bus is wider than a
+#     bank), RF pairs to baluns on top and loop pairs to caps on the bottom;
 #   - decoupling caps under both BGAs on the bottom side, peripherals in the corridor between them
 #     (flash, a radio QFN, an oscillator, regulators, LEDs, a fan switch, JTAG pads), filler parts;
 #   - 8 layers S-G-S-G-P-S-G-S (or 6: S-G-S-P-G-S) with split power planes under the BGAs.
@@ -13,6 +15,7 @@ import json, math, os, random, re, subprocess, sys, argparse
 
 DEFAULTS = {
     'seed': 1,
+    'fpga': 'XC7A50T-CSG325',             # U1's symbol in KiCad's FPGA_Xilinx_Artix7 library (any CSG325 part)
     'width': 22.0, 'height': 80.0,        # board, mm
     'layers': 8,                          # 8 or 6
     'n_bus': 41,                          # nets U2 <-> U1
@@ -32,9 +35,9 @@ DEFAULTS = {
     'planes': True,                       # False: route.json says "planes": false (no plane-via stage; the control)
     'split_planes': False,                # more rail islands under U1: every +1V8 / +1V2 / +3V3 cluster gets one,
                                           # clusters with another rail's ball inside split into one island per ball
-    'rail_names': False,                  # rails named VCCINT / VCCO_34 / MGTAVTT / AVDD_1V3 / DVDD_1V3 / VCC3V3, U2's
+    'rail_names': False,                  # rails named VCCINT / VCCO_34 / MGTAVTT / AVDD_1V1 / DVDD_1V1 / VCC3V3, U2's
                                           # ground AGND: names that only partly match the power patterns
-    'two_buses': False,                   # two buses: data (P0/P1) on bank 34, control + the rest on bank 15
+    'two_buses': False,                   # two buses: data (DA/DB) on bank 34, control + the rest on bank 15
     # hotspots of a dense edge-card board (all off by default; the `hotspots` variant turns them on)
     'flash': 'soic',                      # soic: SOIC-8 in the corridor | edge: USON-8 in the strip between U1's
                                           # config balls and the right board edge
@@ -47,12 +50,13 @@ DEFAULTS = {
                                           # +1V5 for U2's IF balls (an island per ball), +2V5 for the radio
     'jtag_header': False,                 # a THT 1.27 mm 2x5 JTAG header and THT test points between U1 and the
                                           # connector, a second oscillator (CLK_REF) whose clock passes them
-    'outline': 'rect',                    # rect | m2: a key notch beside the connector, a half-moon notch at the far end
+    'outline': 'rect',                    # rect | card: chamfered corners, a key notch beside the connector and a
+                                          # half-moon notch at the far end
 }
 
-# rail_names: the rails' names in that variant (+3V3 keeps a VCC name, +1V2 / +1V3_* match no power pattern)
-RAIL_NAMES = {'+1V0': 'VCCINT', '+1V8': 'VCCO_34', '+1V2': 'MGTAVTT', '+3V3': 'VCC3V3', '+1V3_A': 'AVDD_1V3', '+1V3_D': 'DVDD_1V3'}
-DATA_BUS = r'^BUS_P[01]_D\d+$'
+# rail_names: the rails' names in that variant (+3V3 keeps a VCC name, +1V2 / +1V1_* match no power pattern)
+RAIL_NAMES = {'+1V0': 'VCCINT', '+1V8': 'VCCO_34', '+1V2': 'MGTAVTT', '+3V3': 'VCC3V3', '+1V1_A': 'AVDD_1V1', '+1V1_D': 'DVDD_1V1'}
+DATA_BUS = r'^BUS_D[AB]\d+$'
 
 KICAD_PYTHON = os.environ.get('KICAD_PYTHON', '/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3')
 SYMBOLS = os.environ.get('KICAD_SYMBOLS', '/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols')
@@ -61,7 +65,7 @@ U2_ROWS = 'ABCDEFGHJKLM'
 P = 0.8
 
 
-def artix_pins(sym='XC7A35T-CSG325'):
+def artix_pins(sym):
     t = open(os.path.join(SYMBOLS, 'FPGA_Xilinx_Artix7.kicad_sym')).read()
     a = t.index('\t(symbol "%s"' % sym); b = t.index('\n\t(symbol "', a + 10)
     return {num: name for name, num in re.findall(r'\(name "([^"]*)"[\s\S]*?\(number "([^"]*)"', t[a:b])}
@@ -89,10 +93,10 @@ def u1_power(fn):
     return None
 
 
-BUS_NAMES = (['P0_D%d' % k for k in range(12)] + ['P1_D%d' % k for k in range(12)] +
-             ['DATA_CLK_P', 'DATA_CLK_N', 'FB_CLK_P', 'FB_CLK_N', 'RX_FRAME_P', 'RX_FRAME_N', 'TX_FRAME_P', 'TX_FRAME_N',
-              'ENABLE', 'TXNRX', 'SPI_CLK', 'SPI_DI', 'SPI_DO', 'SPI_CS_N', 'RESETB', 'SYNC_IN', 'EN_AGC'] +
-             ['CTRL_IN%d' % k for k in range(4)] + ['CTRL_OUT%d' % k for k in range(8)] + ['GPO%d' % k for k in range(4)])
+BUS_NAMES = (['DA%d' % k for k in range(12)] + ['DB%d' % k for k in range(12)] +
+             ['OUT_CLK_P', 'OUT_CLK_N', 'IN_CLK_P', 'IN_CLK_N', 'FRAME_OUT_P', 'FRAME_OUT_N', 'FRAME_IN_P', 'FRAME_IN_N',
+              'EN', 'DIR', 'SPI_CLK', 'SPI_DI', 'SPI_DO', 'SPI_CS_N', 'RST_N', 'SYNC', 'GAIN_EN'] +
+             ['CFG%d' % k for k in range(4)] + ['STAT%d' % k for k in range(8)] + ['GPO%d' % k for k in range(4)])
 
 
 FENCE_PAIR = {(5, 9): 'P5D_P', (5, 10): 'P5D_N'}      # rf_fence: U2 F10 / F11, ringed by power and GND balls
@@ -147,7 +151,7 @@ def make(p, out):
     used = set()          # U1 balls taken
 
     # ---- U1 ---------------------------------------------------------------
-    a7 = artix_pins()
+    a7 = artix_pins(p['fpga'])
     u1 = {}
     for num, f in a7.items():
         pw = u1_power(f)
@@ -170,7 +174,7 @@ def make(p, out):
     u2fn, busballs = u2_pinout(p['n_bus'], p['rf'], p['rf_fence'])
     u2 = {}
     for num, f in u2fn.items():
-        net = {'GND': 'GND', 'VDD_A': '+1V3_A', 'VDD_D': '+1V3_D', 'VDD_IF': '+1V8'}.get(f)
+        net = {'GND': 'GND', 'VDD_A': '+1V1_A', 'VDD_D': '+1V1_D', 'VDD_IF': '+1V8'}.get(f)
         u2[num] = {'fn': f, 'net': net}
     busnets = []
     banks_for_bus = ['34', '15']
@@ -259,12 +263,12 @@ def make(p, out):
             two('Resistor_SMD', 'R_0402_1005Metric', 2.2, u1y - 16.5, '+3V3', fl.get('CS'), rot=90)
         # radio QFN-24 on bank 14, RF out to a U.FL near the edge
         rpads = {'25': {'net': 'GND'}}
-        for k, nm in enumerate(['RADIO_NSS', 'RADIO_SCK', 'RADIO_MOSI', 'RADIO_MISO', 'RADIO_BUSY', 'RADIO_DIO1', 'RADIO_NRESET']):
+        for k, nm in enumerate(['RADIO_CS_N', 'RADIO_SCK', 'RADIO_MOSI', 'RADIO_MISO', 'RADIO_RDY', 'RADIO_IRQ', 'RADIO_RST_N']):
             io14(nm); rpads[str(k + 13)] = {'net': nm}
-        rpads.update({'1': {'net': '+3V3'}, '2': {'net': 'GND'}, '6': {'net': 'RADIO_RFO'}, '7': {'net': 'GND'}, '24': {'net': '+3V3'}})
+        rpads.update({'1': {'net': '+3V3'}, '2': {'net': 'GND'}, '6': {'net': 'RADIO_RF'}, '7': {'net': 'GND'}, '24': {'net': '+3V3'}})
         fps.append({'lib': 'Package_DFN_QFN', 'name': 'QFN-24-1EP_4x4mm_P0.5mm_EP2.15x2.15mm', 'ref': 'U4', 'x': W - 5.0, 'y': u2y + 17.0,
                     'rot': 0, 'side': 'F', 'pads': rpads})
-        two('Capacitor_SMD', 'C_0402_1005Metric', W - 2.0, u2y + 14.5, 'RADIO_RFO', 'RADIO_ANT', rot=90)
+        two('Capacitor_SMD', 'C_0402_1005Metric', W - 2.0, u2y + 14.5, 'RADIO_RF', 'RADIO_ANT', rot=90)
         fps.append({'lib': 'Connector_Coaxial', 'name': 'U.FL_Hirose_U.FL-R-SMT-1_Vertical', 'ref': 'J11', 'x': W - 2.5, 'y': u2y + 11.0,
                     'rot': 0, 'side': 'F', 'pads': {'1': {'net': 'RADIO_ANT'}, '2': {'net': 'GND'}}})
         for k in range(3):
@@ -276,7 +280,7 @@ def make(p, out):
         u2['C1']['net'] = 'CLK_OSC'
         two('Resistor_SMD', 'R_0402_1005Metric', 3.5, u2y + 11.5, 'CLK_OSC', 'CLK_FPGA', rot=90)
         # regulators
-        for k, (vin, vout) in enumerate((('+3V3', '+1V0'), ('+3V3', '+1V8'), ('+3V3', '+1V3_A'), ('+3V3', '+1V3_D'), ('+3V3', '+1V2'))):
+        for k, (vin, vout) in enumerate((('+3V3', '+1V0'), ('+3V3', '+1V8'), ('+3V3', '+1V1_A'), ('+3V3', '+1V1_D'), ('+3V3', '+1V2'))):
             x, y = [(2.4, u2y + 13.0), (6.6, u2y + 13.0), (10.8, u2y + 13.0), (6.6, u2y + 17.6), (10.8, u2y + 17.6)][k]
             pg = 'PG_%d' % k
             fps.append({'lib': 'Package_TO_SOT_SMD', 'name': 'SOT-23-5', 'ref': 'U%d' % (10 + k), 'x': x, 'y': y, 'rot': 90, 'side': 'F',
@@ -399,7 +403,7 @@ def make(p, out):
                 two('Capacitor_SMD', 'C_0402_1005Metric', x, u2y - 7.6, 'RF_%s_%s' % (base, s), 'GND', side='B', rot=90)
     # ---- the fenced RF pair ---------------------------------------------------
     if p['rf_fence']:
-        # U2 F10 / F11 (inside a ring of +1V3_D and GND balls) to a balun on the bottom beyond U2's right edge. The
+        # U2 F10 / F11 (inside a ring of +1V1_D and GND balls) to a balun on the bottom beyond U2's right edge. The
         # pair's via sites above it hold GND vias, the ones around it below are taken by 0402 caps on the bottom;
         # bias inductors and caps on the bottom between U2 and the balun, and a picket of GND vias with one gap
         def loc(dx, dy):
@@ -410,8 +414,8 @@ def make(p, out):
                 u2[num]['net'] = 'RF_' + f
         for dx in (2.4, 3.2, 4.0):
             x, y = loc(dx, -0.8); vias.append({'x': x, 'y': y, 'net': 'GND'})
-        for k, (a, b, na, nb) in enumerate((((1.6, 0.8), (2.4, 0.8), '+1V3_D', 'GND'), ((3.2, 0.8), (4.0, 0.8), 'GND', '+1V3_D'),
-                                            ((1.6, 0.0), (1.6, -0.8), '+1V3_D', 'GND'))):
+        for k, (a, b, na, nb) in enumerate((((1.6, 0.8), (2.4, 0.8), '+1V1_D', 'GND'), ((3.2, 0.8), (4.0, 0.8), 'GND', '+1V1_D'),
+                                            ((1.6, 0.0), (1.6, -0.8), '+1V1_D', 'GND'))):
             mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
             x, y = loc(mx, my)
             pa = loc(a[0], a[1]); pb = loc(b[0], b[1])
@@ -420,8 +424,8 @@ def make(p, out):
             fps.append({'custom': pads, 'crtyd': [min(q['x'] for q in pads) - 0.3, min(q['y'] for q in pads) - 0.3,
                                                   max(q['x'] for q in pads) + 0.3, max(q['y'] for q in pads) + 0.3],
                         'ref': 'CR%d' % (k + 1), 'x': x, 'y': y, 'side': 'B', 'pads': {'1': {'net': na}, '2': {'net': nb}}})
-        for k, (dx, dy, n1, n2, lib) in enumerate(((6.4, -2.0, 'RF_P5D_P', '+1V3_D', 'L'), (6.4, 1.4, 'RF_P5D_N', '+1V3_D', 'L'),
-                                                   (6.4, -3.3, '+1V3_D', 'GND', 'C'), (6.4, 2.7, '+1V3_D', 'GND', 'C'))):
+        for k, (dx, dy, n1, n2, lib) in enumerate(((6.4, -2.0, 'RF_P5D_P', '+1V1_D', 'L'), (6.4, 1.4, 'RF_P5D_N', '+1V1_D', 'L'),
+                                                   (6.4, -3.3, '+1V1_D', 'GND', 'C'), (6.4, 2.7, '+1V1_D', 'GND', 'C'))):
             x, y = loc(dx, dy)
             nm = ('Inductor_SMD', 'L_0402_1005Metric') if lib == 'L' else ('Capacitor_SMD', 'C_0402_1005Metric')
             two(nm[0], nm[1], x, y, n1, n2, side='B', rot=90 + p['u2_rot'], r=ref(lib))
@@ -501,7 +505,7 @@ def make(p, out):
         return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
     zones.append({'layer': pwr, 'net': '+1V0', 'pts': box(cx - 8, u1y - 8, cx + 8, u1y + 8), 'name': 'PWR +1V0', 'priority': 1})
     # U2's rails: an island over each rail's own balls (half a pitch around them)
-    for net in ('+1V3_A', '+1V3_D'):
+    for net in ('+1V1_A', '+1V1_D'):
         xy = [ball_xy(n, U2_ROWS, 12, cx, u2y, p['u2_rot']) for n, d in u2.items() if d['net'] == net]
         if xy:
             xs = [a for a, b in xy]; ys = [b for a, b in xy]
@@ -580,7 +584,7 @@ def make(p, out):
         for L in gnd:
             zones.append({'layer': L, 'net': 'AGND', 'pts': box(*u2box), 'name': 'AGND ' + L, 'priority': 1})
     outline = [[0, 0], [W, 0], [W, H], [0, H]]
-    if p['outline'] == 'm2':
+    if p['outline'] == 'card':
         # an edge-card outline: chamfered corners, a half-moon notch for the screw at the far end (y = 0), and a key
         # notch beside the connector (right of it)
         c, r, kx, kw, kd = 0.6, 1.75, W - 4.6, 1.2, 4.0
@@ -617,7 +621,7 @@ def project(path, rail_names=False):
                             'netclass_patterns': [{'netclass': 'BUS', 'pattern': 'BUS_*'}, {'netclass': 'PWR', 'pattern': '+*'}] +
                                                  ([{'netclass': 'PWR', 'pattern': v} for v in RAIL_NAMES.values()] if rail_names else []) + [
                                                   {'netclass': 'RF_DIFF', 'pattern': 'RF_P?A_*'}, {'netclass': 'RF_LOOP', 'pattern': 'RF_P?B_*'}, {'netclass': 'RF_INNER', 'pattern': 'RF_P5D_*'},
-                                                  {'netclass': 'RF_50', 'pattern': 'RF_*_50'}, {'netclass': 'RF_50', 'pattern': 'RADIO_RFO'},
+                                                  {'netclass': 'RF_50', 'pattern': 'RF_*_50'}, {'netclass': 'RF_50', 'pattern': 'RADIO_RF'},
                                                   {'netclass': 'RF_50', 'pattern': 'RADIO_ANT'}, {'netclass': 'PCIE', 'pattern': 'PCIE_*'},
                                                   {'netclass': 'CLK', 'pattern': 'CLK_*'}],
                             'meta': {'version': 4}},
@@ -635,7 +639,7 @@ def route_config(p, out, sig, two_banks):
                  'allow': {'CLK_FPGA': 'MRCC|SRCC'}})
     cfg = {'board': 'board.kicad_pcb', 'project': 'board.kicad_pro', 'out': 'route-out',
            'layers': {'signal': sig, 'bus': bus_layers},
-           'protect': ['^RF_', '^RADIO_(RFO|ANT)$'],
+           'protect': ['^RF_', '^RADIO_(RF|ANT)$'],
            'parts': {'U1': {'escape': {'via_in_pad': True, 'dogbone': 'diag'}, 'flexible': flex},
                      'U2': {'escape': {'via_in_pad': False, 'dogbone': 'diag', 'sides': ['F']}}},
            'buses': ([{'name': 'data', 'between': ['U1', 'U2'], 'nets': DATA_BUS, 'width': 0.1},
