@@ -9,6 +9,8 @@
 #   short        a segment shorter than 2x its width whose removal disconnects nothing goes.
 #   collinear    two segments of one net, layer and width that meet end to end in a straight line, with nothing
 #                else at the joint, become one.
+# Locked tracks stay as they are (all of them with locked=True; a function picks, as the run does for the router's
+# own locked copper).
 # Nothing here changes what is connected to what: every removal is checked against the net's connectivity
 # (pads, vias, tracks and zone fill islands).
 import math
@@ -125,9 +127,10 @@ class Net:
                    if k not in self.gone)
 
 
-def plan(facts, cfg=None, nets=None):
+def plan(facts, cfg=None, nets=None, locked=False):
     """{'remove': [uuid], 'add': [track], 'stubs': [...], 'kept': [...], 'snapped': [...], 'short': [...],
-    'merged': [...]}: the edits that tidy the tracks of facts (all nets, or `nets`)"""
+    'merged': [...]}: the edits that tidy the tracks of facts (all nets, or `nets`). Locked tracks stay unless
+    locked is True, or a function of the track that says True"""
     st = ((cfg or {}).get('finish') or {}).get('stubs')
     C = dict(DEFAULTS, **(st if isinstance(st, dict) else {}))
     fills = _fill(facts)
@@ -147,7 +150,7 @@ def plan(facts, cfg=None, nets=None):
     for n, d in sorted(by.items()):
         fl = [(L, g) for (nn, L), gs in fills.items() if nn == n for g in gs]
         N = Net(n, d['segs'], d['vias'], d['pads'], fl, layers)
-        _tidy(N, C, out)
+        _tidy(N, C, out, locked)
     return out
 
 
@@ -161,8 +164,10 @@ def _rec(s, **kw):
     return r
 
 
-def _tidy(N, C, out):
-    segs = [i for i, n in enumerate(N.nodes) if n[0] == 'seg' and not n[1].get('arc')]     # arcs stay as they are
+def _tidy(N, C, out, locked=False):
+    lk = locked if callable(locked) else (lambda s: bool(locked))
+    segs = [i for i, n in enumerate(N.nodes) if n[0] == 'seg' and not n[1].get('arc')     # arcs stay as they are
+            and not (n[1].get('locked') and not lk(n[1]))]
     base = N.pad_partition()
 
     def drop(i, why, lst, **kw):

@@ -6,6 +6,15 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- A tidy-up at the end of every run, on by default (`finish.tidy`; `pcb-router run --no-tidy` and MCP
+  `run(no_tidy=true)` skip it), so the tracks look hand-routed: after the dangling cleanup, `stubs` removes
+  track ends that stop in a pour or nowhere, then `straighten` (now on by default) pulls each run taut into the
+  fewest 0/45/90 degree pieces, pass after pass until nothing changes, and cuts the 90 degree corners left with a
+  45 degree piece where the clearances allow (`finish.straighten.chamfer`, `chamfer_max`). Differential pairs,
+  `impedance` nets and RF net classes stay as routed; the user's locked tracks are never touched, by `stubs`
+  either (`pcb-router stubs` now leaves locked tracks too). KiCad's DRC still puts back any net that gets worse.
+  The log, `report.json` and `report.md` give segments, track length and 90 degree corners before and after,
+  with the stubs removed and corners chamfered.
 - `layout_rules` in `route.json`: rules for RF and mixed-signal boards, per net class and region, from
   an outside review of an 8-layer SDR card that the router routed. The router follows them, and
   `pcb-router layout-check` (MCP `layout_check`, report.md "Layout rules") checks any board against them:

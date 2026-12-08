@@ -5,10 +5,15 @@
 # keep it no longer and pass the router's exact clearance check (net classes, holes, the board edge) and the rule
 # areas that forbid tracks. Pads and vias never move.
 #
+# 90 degree corners left inside a run are then chamfered: the corner is cut back along both pieces (up to
+# `chamfer_max`, 1 mm, and half of each piece) and joined by one 45 degree piece, when that piece passes the same
+# checks. `"chamfer": false` keeps the 90 degree corners.
+#
 # Inside a neck-down region a run is straightened only within the region's box (with the region's clearance), and
 # a piece that reaches into a region from outside stays. Left alone: locked tracks (unless asked) and arcs;
 # differential pairs (`pairs: "auto"` names, and the pairs of the config), nets of an `impedance`
-# rule, and the nets of `exclude` (regexes: RF, controlled impedance, length-matched groups).
+# rule, nets of an RF net class (layout_rules.rf_classes; `"rf": true` straightens them too), and the nets of
+# `exclude` (regexes: controlled impedance, length-matched groups).
 #
 # plan() is pure: board json (extract.py) in, the tracks to remove and add out. The board edit and the DRC check
 # (a net that gets less connected or adds a violation is rolled back) are in boardedit.straighten.
@@ -24,6 +29,13 @@ from .neck import cap as neck_cap
 SNAP = 4                 # decimals of a node's coordinates (0.1 um): KiCad's own endpoints are on a nm grid
 TOL = 1e-4               # mm: octilinear within this
 TRIES = 60               # far ends tried per step of a run
+DEFAULTS = {'chamfer': True, 'chamfer_max': 1.0, 'rf': False, 'exclude': []}
+
+
+def options(cfg):
+    """finish.straighten as a dict with the defaults (true, or a missing key: the defaults)"""
+    st = ((cfg or {}).get('finish') or {}).get('straighten')
+    return dict(DEFAULTS, **(st if isinstance(st, dict) else {}))
 
 
 def _k(p):
@@ -172,11 +184,11 @@ def runs(board, nets_ok, regions=(), locked=False):
 
 # --- the plan ------------------------------------------------------------------------------------------------------
 
-def excluded(board, cfg):
-    """nets left alone: pairs, impedance rules, exclude regexes"""
+def excluded(board, cfg, rules=None):
+    """nets left alone: pairs, impedance rules, RF net classes, exclude regexes"""
     from .pairs import find_pairs
     st = (cfg or {}).get('finish') or {}
-    opt = st.get('straighten') if isinstance(st.get('straighten'), dict) else {}
+    opt = options(cfg)
     nets = sorted({s['net'] for ss in board['shapes'].values() for s in ss if s.get('net')})
     out = {}
     specs = ['auto'] + [x.get('pairs') for x in [st] + list((cfg or {}).get('stages') or []) if isinstance(x, dict) and x.get('pairs')]
@@ -187,6 +199,13 @@ def excluded(board, cfg):
         for n in nets:
             if re.search(r.get('nets', '^$'), n):
                 out.setdefault(n, 'impedance rule')
+    netclass = getattr(rules, 'netclass', None)
+    if netclass and not opt.get('rf'):
+        from .layoutrules import RF_CLASSES
+        rf = re.compile(((cfg or {}).get('layout_rules') or {}).get('rf_classes') or RF_CLASSES)
+        for n in nets:
+            if rf.fullmatch(netclass(n) or ''):
+                out.setdefault(n, 'RF net class')
     for rx in opt.get('exclude') or []:
         for n in nets:
             if re.search(rx, n):
@@ -208,7 +227,8 @@ def _keepouts(board):
 def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
     """{'remove': [track ids], 'add': [{'net', 'layer', 'a', 'b', 'w'}], 'nets': {net: {...}}, 'excluded': {net: why}}"""
     regions = getattr(rules, 'neck', None) or []
-    ex = excluded(board, cfg)
+    ex = excluded(board, cfg, rules)
+    opt = options(cfg)
     if isinstance(nets, str):
         want = lambda n: re.search(nets, n) is not None
     else:
@@ -247,7 +267,7 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
 
     for (net, L) in sorted(R):
         fx = fixed_index()
-        new_segs = []; gone = []; before = after = 0; lb = la = 0.0
+        new_segs = []; gone = []; before = after = corners = 0; lb = la = 0.0
         for run in R[(net, L)]:
             pts = run['pts']; n = len(pts) - 1; w = run['w']
             res = [pts[0]]; i = 0; prev = None
@@ -272,14 +292,18 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
                         break
                 if not took:
                     res.append(pts[i + 1]); prev = _dir(pts[i], pts[i + 1]); i += 1
-            if len(res) - 1 < n:
-                gone += run['ids']; before += n; after += len(res) - 1
+            cut = 0
+            if opt.get('chamfer'):
+                res, cut = chamfer(res, w, lambda c: not bad(net, L, c, w, fx, run['box']), opt.get('chamfer_max', 1.0))
+            if len(res) - 1 < n or cut:
+                gone += run['ids']; before += n; after += len(res) - 1; corners += cut
                 lb += plen(pts); la += plen(res)
                 new_segs += [{'net': net, 'layer': L, 'a': list(p), 'b': list(q), 'w': w} for p, q in zip(res, res[1:])]
         if new_segs:
             out['remove'] += gone; out['add'] += new_segs
-            r = out['nets'].setdefault(net, {'segments_before': 0, 'segments_after': 0, 'length_before': 0.0, 'length_after': 0.0, 'layers': []})
-            r['segments_before'] += before; r['segments_after'] += after
+            r = out['nets'].setdefault(net, {'segments_before': 0, 'segments_after': 0, 'length_before': 0.0, 'length_after': 0.0,
+                                             'chamfered': 0, 'layers': []})
+            r['segments_before'] += before; r['segments_after'] += after; r['chamfered'] += corners
             r['length_before'] = round(r['length_before'] + lb, 3); r['length_after'] = round(r['length_after'] + la, 3)
             r['layers'].append(L)
             fs, fc = added.setdefault(L, ([], []))
@@ -293,11 +317,58 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
     return out
 
 
+def chamfer(pts, w, ok, cmax=1.0):
+    """(points, corners cut): every 90 degree corner inside pts (not at its ends) cut back along both pieces and
+    joined by one 45 degree piece, when ok([p, q]) passes for that piece. A cut takes at most cmax and half of
+    each piece (two cuts on one piece never cross), and the new piece is at least w long."""
+    pts = [tuple(p) for p in pts]
+    lens = [math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(pts, pts[1:])]
+    out = [pts[0]]; cut = 0
+    for k in range(1, len(pts) - 1):
+        b = pts[k]
+        u, v = _dir(pts[k - 1], b), _dir(b, pts[k + 1])
+        if u is None or v is None or abs(u[0] * v[0] + u[1] * v[1]) > 1e-6:
+            out.append(b); continue
+        leg = min(cmax, lens[k - 1] / 2, lens[k] / 2)
+        while leg * math.sqrt(2) >= w - 1e-9 and leg > 1e-3:
+            du = (round(u[0] * leg, SNAP), round(u[1] * leg, SNAP))     # offsets rounded, not the points: a cut
+            dv = (round(v[0] * leg, SNAP), round(v[1] * leg, SNAP))     # between two diagonals stays exactly straight
+            p = _k((b[0] - du[0], b[1] - du[1])); q = _k((b[0] + dv[0], b[1] + dv[1]))
+            if octilinear(p, q) and ok([p, q]):
+                out += [p, q]; cut += 1
+                break
+            leg /= 2
+        else:
+            out.append(b)
+    out.append(pts[-1])
+    res = [out[0]]              # two half-length cuts on one piece meet: no zero-length piece between them
+    for p in out[1:]:
+        if math.hypot(p[0] - res[-1][0], p[1] - res[-1][1]) > 1e-6:
+            res.append(p)
+    return res, cut
+
+
 def stats(board):
     """segments, vias and track length of the board json"""
-    segs = [s for ss in board['shapes'].values() for s in ss if s['k'] == 'seg' and s.get('ref') == 'trk']
+    segs = [dict(s, layer=L) for L, ss in board['shapes'].items() for s in ss if s['k'] == 'seg' and s.get('ref') == 'trk']
     vias = {(round(s['x'], 4), round(s['y'], 4)) for ss in board['shapes'].values() for s in ss if s.get('ref') == 'via'}
     short = sum(1 for s in segs if math.hypot(s['b'][0] - s['a'][0], s['b'][1] - s['a'][1]) < 0.1)
     other = sum(1 for s in segs if not octilinear(s['a'], s['b']))
-    return {'segments': len(segs), 'vias': len(vias), 'length_mm': round(sum(plen([s['a'], s['b']]) for s in segs), 1),
+    return {'corners_90': corners90(segs), 'segments': len(segs), 'vias': len(vias), 'length_mm': round(sum(plen([s['a'], s['b']]) for s in segs), 1),
             'shorter_than_0.1mm': short, 'off_angle': other}
+
+
+def corners90(segs):
+    """joints where exactly two track segments of one net, layer and width meet at 90 degrees"""
+    ends = {}
+    for s in segs:
+        L = (s.get('layer'), round(s.get('r', 0), 4))
+        for p, o in ((s['a'], s['b']), (s['b'], s['a'])):
+            ends.setdefault((s['net'], L, _k(p)), []).append((s, o))
+    n = 0
+    for (net, L, p), xs in ends.items():
+        if len(xs) == 2:
+            u, v = _dir(p, xs[0][1]), _dir(p, xs[1][1])
+            if u and v and abs(u[0] * v[0] + u[1] * v[1]) < 1e-3:
+                n += 1
+    return n

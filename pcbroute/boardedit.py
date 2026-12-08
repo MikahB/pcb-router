@@ -393,14 +393,14 @@ def _extract(board, cfg=None):
     return b
 
 
-def stubs(board, out=None, cfg=None, check_drc=True):
+def stubs(board, out=None, cfg=None, check_drc=True, locked=False):
     """track hygiene (stubs.py): pour stubs and open ends removed, ends beside a small pad extended to its centre,
     short leftovers removed, collinear runs merged. With out: written to a copy (zones refilled), and kept only
     when KiCad's DRC finds nothing more unconnected and no new violation (besides fewer dangling tracks)"""
     from . import stubs as ST
     if out:
         check_paths(board, out)
-    res = ST.plan(layout_facts(board, cfg), cfg)
+    res = ST.plan(layout_facts(board, cfg), cfg, locked=locked)
     res['board'] = board
     if not out or not (res['remove'] or res['add']):
         return res
@@ -612,9 +612,10 @@ def straighten(board, out, cfg=None, nets=None, check_drc=True, passes=2, locked
         nxt = os.path.splitext(out)[0] + '.straighten-%d.kicad_pcb' % (k + 1)
         os.replace(tmp, nxt); _copy_rules(cur, nxt, project)
         for n, x in p['nets'].items():
-            c = changed.setdefault(n, {'segments_before': 0, 'segments_after': 0, 'length_before': 0.0, 'length_after': 0.0})
+            c = changed.setdefault(n, {'segments_before': 0, 'segments_after': 0, 'length_before': 0.0, 'length_after': 0.0,
+                                       'chamfered': 0})
             for f in c:
-                c[f] = round(c[f] + x[f], 3)
+                c[f] = round(c[f] + x.get(f, 0), 3)
         new_tracks += [dict(t, k='seg', stage='straighten') for t in p['add']]
         cur = nxt
         if check_drc:
@@ -638,6 +639,7 @@ def straighten(board, out, cfg=None, nets=None, check_drc=True, passes=2, locked
     _copy_rules(board, out, project)
     after = S.stats(_extract(out, cfg)) if changed else before
     res = {'board': board, 'out': out, 'before': before, 'after': after, 'nets_changed': len(changed),
+           'chamfered': int(sum(c['chamfered'] for c in changed.values())),
            'changed': changed, 'kept_back': kept_back, 'excluded': excluded, 'added': new_tracks,
            'drc': None if not check_drc else {'unconnected': len(d0['unconnected']), 'violations': d0['violations']}}
     rec = _record(out, 'straighten', {'board': board, 'nets': nets, 'drc': check_drc, 'locked': locked if isinstance(locked, bool) else 'ours'},

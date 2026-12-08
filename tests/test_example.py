@@ -52,15 +52,15 @@ def test_example_routes_end_to_end(tmp_path):
     # the finish keeps a checkpoint: running again with nothing changed continues from it (here: all done)
     # and writes the same board
     ck = d / 'route-out' / 'finish_state.json'
-    assert json.load(open(ck))['step'] == 'cleanup'
+    assert json.load(open(ck))['step'] == 'straighten'       # the tidy-up's last step
     first = open(d / 'route-out' / 'routed.kicad_pcb', 'rb').read()
     env = dict(os.environ, PYTHONPATH=os.path.dirname(HERE))
     r = subprocess.run([sys.executable, '-m', 'pcbroute', 'run', 'route.json', '--jobs', '2'], cwd=d, capture_output=True, text=True, env=env)
-    assert r.returncode == 0 and 'finish: resuming after cleanup' in r.stdout + r.stderr, r.stdout[-3000:] + r.stderr[-3000:]
+    assert r.returncode == 0 and 'finish: resuming after straighten' in r.stdout + r.stderr, r.stdout[-3000:] + r.stderr[-3000:]
     assert 'finish_1: ' not in r.stdout + r.stderr          # no round routed again
     assert open(d / 'route-out' / 'routed.kicad_pcb', 'rb').read() == first
     # a checkpoint from other code is not taken unless --resume says so
     st = json.load(open(ck)); st['key'] = 'other'; json.dump(st, open(ck, 'w'))
     r = subprocess.run([sys.executable, '-m', 'pcbroute', 'run', 'route.json', '--jobs', '2', '--resume'], cwd=d,
                        capture_output=True, text=True, env=env)
-    assert r.returncode == 0 and 'finish: resuming after cleanup' in r.stdout + r.stderr, r.stdout[-3000:] + r.stderr[-3000:]
+    assert r.returncode == 0 and 'finish: resuming after straighten' in r.stdout + r.stderr, r.stdout[-3000:] + r.stderr[-3000:]
