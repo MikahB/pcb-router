@@ -298,3 +298,21 @@ def test_the_run_gate_counts_islands_not_how_kicad_names_a_gap():
     # one more gap on a net, or a net newly with a real gap: worse
     assert islands_worse(before, d(('GND', False), ('GND', True), ('+1V8', True), ('+1V8', True), ('SIG', True)))
     assert islands_worse(before, d(('GND', False), ('GND', True), ('+3V3', True), ('SIG', True)))
+
+
+def test_a_short_jog_out_of_a_pad_becomes_one_45_degree_piece():
+    # 0.06 mm out of the pad, then a 90 degree turn: half of that piece is too short for a cut, so the cut takes
+    # it whole and the track leaves the pad at 45 degrees
+    pts = [(0, 0), (0, 0.06), (3, 0.06)]
+    b = board([pad('A', 0, 0, h=0.03), pad('A', 3, 0.06, h=0.03, ref='U2.1')] + tracks('A', pts, 't'))
+    p = S.plan(b, Rules())
+    assert p['nets']['A']['chamfered'] == 1
+    assert ((0.0, 0.0), (0.06, 0.06)) in pieces(p)
+    angles_ok(p['add'])
+    assert connected(p['add'], (0, 0), (3, 0.06))
+
+
+def test_corners_on_a_via_or_inside_a_pad_do_not_count():
+    L = tracks('A', [(0, 0), (2, 0), (2, 2)], 'a') + tracks('B', [(0, 5), (2, 5), (2, 7)], 'b')
+    assert S.stats(board(L))['corners_90'] == 2
+    assert S.stats(board(L + [via('A', 2, 0, r=0.2), pad('B', 2, 5, h=0.2)]))['corners_90'] == 0

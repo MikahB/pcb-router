@@ -6,6 +6,14 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- More 45 degree corners from the tidy-up: a 90 degree corner whose first or last piece (the one at the pad or
+  via) is too short for a cut of half its length now gets a cut that takes that piece whole, so a short jog out
+  of a pad becomes one 45 degree piece. The 90 degree corner count (log, `report.md`, `pcb-router straighten`)
+  now counts only corners that show: not the ones on a via or inside a pad of the net. On a dense 8-layer board
+  the visible 90 degree corners went from 46 to 25; what is left are differential pairs and RF nets (kept as
+  routed) and corners where no 45 degree piece clears.
+- Fixed: `pcb-router check` crashed on a config with its own `stages` and no flexible groups; a run crashed
+  logging a courtyard pair that could not be moved clear.
 - A tidy-up at the end of every run, on by default (`finish.tidy`; `pcb-router run --no-tidy` and MCP
   `run(no_tidy=true)` skip it), so the tracks look hand-routed: after the dangling cleanup, `stubs` removes
   track ends that stop in a pour or nowhere, then `straighten` (now on by default) pulls each run taut into the

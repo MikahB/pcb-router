@@ -324,7 +324,7 @@ def check_config(cfg, board):
     pads = {}
     for p in board['pads']:
         pads.setdefault(p['ref'], {})[p['n']] = p
-    for g in c['groups']:
+    for g in c.get('groups', []):
         ps = pads.get(g['ref'], {})
         slots = [n for n, p in ps.items() if re.search(g['pins'], p.get('fn') or '')]
         if not slots:
@@ -415,7 +415,7 @@ def _project_checks(cfg, c):
 def explain(cfg, board):
     c = compile_config(cfg, board)
     L = ['layers: %s' % ', '.join(c['layers'])]
-    for g in c['groups']:
+    for g in c.get('groups', []):
         L.append('flexible pins %s on %s: pins %s, %d net patterns, fixed %s, allow %s' % (
             g['name'], g['ref'], g['pins'], len(g['nets']), g['fixed'] or '-', g['allow'] or '-'))
     for st in c['stages']:
