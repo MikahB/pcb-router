@@ -1,0 +1,499 @@
+{
+ "cases": {
+  "catsniffer": {
+   "input": {
+    "drc_errors": 73,
+    "drc_warnings": 109,
+    "errors": {
+     "annular_width": 6,
+     "clearance": 1,
+     "drill_out_of_range": 24,
+     "footprint_type_mismatch": 5,
+     "hole_clearance": 4,
+     "padstack": 6,
+     "shorting_items": 1,
+     "solder_mask_bridge": 2,
+     "starved_thermal": 23,
+     "zones_intersect": 1
+    },
+    "length_by_layer": {},
+    "length_mm": 0,
+    "tracks": 0,
+    "unconnected": 180,
+    "vias": 0,
+    "warnings": {
+     "isolated_copper": 3,
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 1,
+     "silk_overlap": 14,
+     "text_height": 88,
+     "text_thickness": 1
+    }
+   },
+   "original": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 20,
+      "review": 9
+     },
+     "by_level": {
+      "error": 7,
+      "warning": 22
+     },
+     "by_rule": {
+      "assembly": 6,
+      "courtyard": 20,
+      "via_in_pad": 1,
+      "via_pad": 2
+     },
+     "errors": 7,
+     "total": 29
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 20,
+    "drc_errors": 64,
+    "drc_warnings": 112,
+    "errors": {
+     "annular_width": 6,
+     "clearance": 12,
+     "drill_out_of_range": 24,
+     "footprint_type_mismatch": 5,
+     "hole_clearance": 4,
+     "padstack": 6,
+     "shorting_items": 1,
+     "solder_mask_bridge": 2,
+     "starved_thermal": 3,
+     "zones_intersect": 1
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 7,
+      "review": 267
+     },
+     "by_level": {
+      "error": 11,
+      "warning": 263
+     },
+     "by_rule": {
+      "assembly": 6,
+      "courtyard": 20,
+      "diff_pairs": 14,
+      "geometry": 4,
+      "silk": 163,
+      "slivers": 9,
+      "via_in_pad": 1,
+      "via_pad": 2,
+      "widths": 55
+     },
+     "errors": 11,
+     "total": 274
+    },
+    "layout_errors": 11,
+    "length_by_layer": {
+     "B.Cu": 790.5,
+     "F.Cu": 1038.6,
+     "In1.Cu": 46.5,
+     "In2.Cu": 49.4
+    },
+    "length_mm": 1925.1,
+    "tracks": 1493,
+    "unconnected": 0,
+    "vias": 193,
+    "warnings": {
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 1,
+     "silk_overlap": 14,
+     "text_height": 88,
+     "text_thickness": 1,
+     "track_dangling": 3,
+     "via_dangling": 3
+    }
+   },
+   "ours": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 19,
+      "review": 7
+     },
+     "by_level": {
+      "error": 7,
+      "warning": 19
+     },
+     "by_rule": {
+      "assembly": 6,
+      "courtyard": 20
+     },
+     "errors": 7,
+     "total": 26
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 19,
+    "drc_errors": 66,
+    "drc_warnings": 106,
+    "errors": {
+     "annular_width": 6,
+     "clearance": 1,
+     "drill_out_of_range": 24,
+     "footprint_type_mismatch": 5,
+     "hole_clearance": 4,
+     "padstack": 6,
+     "shorting_items": 1,
+     "solder_mask_bridge": 2,
+     "starved_thermal": 16,
+     "zones_intersect": 1
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 6,
+      "review": 242
+     },
+     "by_level": {
+      "error": 15,
+      "warning": 233
+     },
+     "by_rule": {
+      "assembly": 6,
+      "courtyard": 20,
+      "diff_pairs": 28,
+      "geometry": 3,
+      "silk": 163,
+      "slivers": 16,
+      "widths": 12
+     },
+     "errors": 15,
+     "total": 248
+    },
+    "layout_errors": 15,
+    "length_by_layer": {
+     "B.Cu": 648.9,
+     "F.Cu": 655.9
+    },
+    "length_mm": 1304.8,
+    "runtime_s": 2751.4,
+    "tracks": 2774,
+    "unconnected": 20,
+    "vias": 183,
+    "warnings": {
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 1,
+     "silk_overlap": 14,
+     "text_height": 88,
+     "text_thickness": 1
+    }
+   },
+   "versions": {
+    "branch": "claude/competent-chatterjee-df0874",
+    "cpus": 14,
+    "date": "2026-12-07T20:46:08",
+    "git": "d87c8bd9e75f",
+    "jobs": 8,
+    "kicad": "10.0.8",
+    "pcb_router": "0.1.0a1 (search kernels: numba)",
+    "platform": "Darwin 27.0.0 arm64",
+    "python": "3.14.4"
+   }
+  },
+  "dual-analog-in": {
+   "input": {
+    "drc_errors": 91,
+    "drc_warnings": 12,
+    "errors": {
+     "copper_edge_clearance": 2,
+     "footprint_type_mismatch": 8,
+     "solder_mask_bridge": 81
+    },
+    "length_by_layer": {},
+    "length_mm": 0,
+    "tracks": 0,
+    "unconnected": 148,
+    "vias": 0,
+    "warnings": {
+     "isolated_copper": 1,
+     "silk_over_copper": 8,
+     "text_height": 3
+    }
+   },
+   "original": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 83,
+      "review": 49
+     },
+     "by_level": {
+      "error": 49,
+      "warning": 83
+     },
+     "by_rule": {
+      "assembly": 2,
+      "courtyard": 130
+     },
+     "errors": 49,
+     "total": 132
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 83,
+    "drc_errors": 91,
+    "drc_warnings": 11,
+    "errors": {
+     "copper_edge_clearance": 2,
+     "footprint_type_mismatch": 8,
+     "solder_mask_bridge": 81
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 2,
+      "review": 189
+     },
+     "by_level": {
+      "error": 49,
+      "warning": 142
+     },
+     "by_rule": {
+      "assembly": 2,
+      "courtyard": 130,
+      "geometry": 1,
+      "silk": 4,
+      "widths": 54
+     },
+     "errors": 49,
+     "total": 191
+    },
+    "layout_errors": 49,
+    "length_by_layer": {
+     "B.Cu": 271.8,
+     "F.Cu": 530.9
+    },
+    "length_mm": 802.6,
+    "tracks": 586,
+    "unconnected": 0,
+    "vias": 85,
+    "warnings": {
+     "silk_over_copper": 8,
+     "text_height": 3
+    }
+   },
+   "ours": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 83,
+      "review": 49
+     },
+     "by_level": {
+      "error": 49,
+      "warning": 83
+     },
+     "by_rule": {
+      "assembly": 2,
+      "courtyard": 130
+     },
+     "errors": 49,
+     "total": 132
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 83,
+    "drc_errors": 102,
+    "drc_warnings": 11,
+    "errors": {
+     "copper_edge_clearance": 2,
+     "footprint_type_mismatch": 8,
+     "hole_clearance": 11,
+     "solder_mask_bridge": 81
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 2,
+      "review": 136
+     },
+     "by_level": {
+      "error": 49,
+      "warning": 89
+     },
+     "by_rule": {
+      "assembly": 2,
+      "courtyard": 130,
+      "geometry": 2,
+      "silk": 4
+     },
+     "errors": 49,
+     "total": 138
+    },
+    "layout_errors": 49,
+    "length_by_layer": {
+     "B.Cu": 353.7,
+     "F.Cu": 471.9
+    },
+    "length_mm": 825.6,
+    "runtime_s": 328.7,
+    "tracks": 1325,
+    "unconnected": 3,
+    "vias": 84,
+    "warnings": {
+     "silk_over_copper": 8,
+     "text_height": 3
+    }
+   },
+   "versions": {
+    "branch": "claude/competent-chatterjee-df0874",
+    "cpus": 14,
+    "date": "2026-12-07T20:46:08",
+    "git": "d87c8bd9e75f",
+    "jobs": 8,
+    "kicad": "10.0.8",
+    "pcb_router": "0.1.0a1 (search kernels: numba)",
+    "platform": "Darwin 27.0.0 arm64",
+    "python": "3.14.4"
+   }
+  },
+  "rp2040-min": {
+   "input": {
+    "drc_errors": 13,
+    "drc_warnings": 20,
+    "errors": {
+     "footprint_type_mismatch": 2,
+     "starved_thermal": 11
+    },
+    "length_by_layer": {},
+    "length_mm": 0,
+    "tracks": 0,
+    "unconnected": 86,
+    "vias": 0,
+    "warnings": {
+     "isolated_copper": 1,
+     "nonmirrored_text_on_back_layer": 1,
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 12,
+     "silk_overlap": 4
+    }
+   },
+   "original": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 1
+     },
+     "by_level": {
+      "warning": 1
+     },
+     "by_rule": {
+      "assembly": 1
+     },
+     "errors": 0,
+     "total": 1
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 1,
+    "drc_errors": 6,
+    "drc_warnings": 19,
+    "errors": {
+     "footprint_type_mismatch": 2,
+     "starved_thermal": 4
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 1,
+      "review": 47
+     },
+     "by_level": {
+      "error": 1,
+      "warning": 47
+     },
+     "by_rule": {
+      "assembly": 1,
+      "diff_pairs": 7,
+      "geometry": 1,
+      "silk": 28,
+      "slivers": 2,
+      "widths": 9
+     },
+     "errors": 1,
+     "total": 48
+    },
+    "layout_errors": 1,
+    "length_by_layer": {
+     "B.Cu": 1767.1,
+     "F.Cu": 47.5
+    },
+    "length_mm": 1814.6,
+    "tracks": 433,
+    "unconnected": 0,
+    "vias": 32,
+    "warnings": {
+     "nonmirrored_text_on_back_layer": 1,
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 12,
+     "silk_overlap": 4
+    }
+   },
+   "ours": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 1
+     },
+     "by_level": {
+      "warning": 1
+     },
+     "by_rule": {
+      "assembly": 1
+     },
+     "errors": 0,
+     "total": 1
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 1,
+    "drc_errors": 10,
+    "drc_warnings": 20,
+    "errors": {
+     "footprint_type_mismatch": 2,
+     "starved_thermal": 8
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 1,
+      "review": 45
+     },
+     "by_level": {
+      "error": 1,
+      "warning": 45
+     },
+     "by_rule": {
+      "assembly": 1,
+      "diff_pairs": 8,
+      "geometry": 2,
+      "silk": 28,
+      "slivers": 1,
+      "widths": 6
+     },
+     "errors": 1,
+     "total": 46
+    },
+    "layout_errors": 1,
+    "length_by_layer": {
+     "B.Cu": 123.5,
+     "F.Cu": 64.5
+    },
+    "length_mm": 188.0,
+    "runtime_s": 2376.2,
+    "tracks": 198,
+    "unconnected": 53,
+    "vias": 25,
+    "warnings": {
+     "isolated_copper": 1,
+     "nonmirrored_text_on_back_layer": 1,
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 12,
+     "silk_overlap": 4
+    }
+   },
+   "versions": {
+    "branch": "claude/competent-chatterjee-df0874",
+    "cpus": 14,
+    "date": "2026-12-07T20:46:08",
+    "git": "d87c8bd9e75f",
+    "jobs": 8,
+    "kicad": "10.0.8",
+    "pcb_router": "0.1.0a1 (search kernels: numba)",
+    "platform": "Darwin 27.0.0 arm64",
+    "python": "3.14.4"
+   }
+  }
+ }
+}
