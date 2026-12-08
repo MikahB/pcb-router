@@ -90,6 +90,9 @@ the case.
 - `tier`: `quick` (about ten minutes; the GitHub workflow runs these), `full` (the default run; up to about 45
   minutes a board on a 14-core Mac), `large` (hours; only with `--tier large` or `--only`).
 - `reference: false` skips the original-routing column; `timeout_s` (default 7200).
+- `flaky`: known other outcomes of a nondeterministic case, `{"unconnected": [7], "why": "..."}`. A run that lands on
+  one is reported as `flaky`, not as a regression, and is never written as the baseline; any other value is
+  compared as usual. Remove it once the cause is fixed.
 
 KiCad 4/5 boards (format version below 6) load as they are: the runner quotes net names that are plain numbers
 (KiCad 10 refuses them) and, when the repo has no `.kicad_pro`, writes one from the board's own net classes. It

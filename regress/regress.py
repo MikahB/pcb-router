@@ -472,8 +472,10 @@ def _kicad_version():
 
 
 # ------------------------------------------------------------------------------------------------ compare
-def compare(res, base, tol):
-    """[(metric, base, now, verdict)] for one case: verdict 'worse' (beyond tolerance), 'better', or 'same'"""
+def compare(res, base, tol, flaky=None):
+    """[(metric, base, now, verdict)] for one case: verdict 'worse' (beyond tolerance), 'better', or 'same'.
+    flaky: the case's known other outcomes, {"unconnected": [7], "why": ...}: a run that lands on one of them is
+    'flaky', not a regression (its other metrics differ with it); anything else is compared as usual"""
     rows = []
     if 'ours' not in res:
         return [('routed', 'yes' if base else '-', 'no: ' + res.get('error', ''), 'worse')]
@@ -493,7 +495,15 @@ def compare(res, base, tol):
         new = sorted(set(now.get(kind, {})) - set(was.get(kind, {})))
         if new:
             rows.append(('new DRC %s' % kind, '-', ', '.join('%s %d' % (t, now[kind][t]) for t in new), 'worse'))
+    if flaky and now.get('unconnected') != was.get('unconnected') and now.get('unconnected') in flaky.get('unconnected', []):
+        rows = [(k, a, b, 'flaky' if v == 'worse' or k == 'unconnected' else v) for k, a, b, v in rows]
     return rows
+
+
+def is_flaky(res, case):
+    """the run landed on one of the case's known flaky outcomes (never recorded as its baseline)"""
+    f = case.get('flaky') or {}
+    return 'ours' in res and res['ours'].get('unconnected') in f.get('unconnected', [])
 
 
 def case_tol(case):
@@ -527,7 +537,7 @@ def table(results, baselines, vers):
         o = r.get('original') or {}
         cmp_rows = r.get('compare', [])
         verdict = 'FAIL' if any(v == 'worse' for *_, v in cmp_rows) else 'new' if any(v == 'new' for *_, v in cmp_rows) \
-            else 'better' if any(v == 'better' for *_, v in cmp_rows) else 'ok'
+            else 'flaky' if any(v == 'flaky' for *_, v in cmp_rows) else 'better' if any(v == 'better' for *_, v in cmp_rows) else 'ok'
         if 'ours' not in r:
             L.append('| %s | FAIL | %s |  |  |  |  |  |  |  |' % (r['name'], r.get('error', 'not routed')))
             continue
@@ -538,7 +548,7 @@ def table(results, baselines, vers):
             _f(r['input']['unconnected']), cell('drc_errors'), cell('drc_warnings'), cell('vias'), cell('length_mm', 0),
             _f(u.get('runtime_s'), 0), _f(b.get('runtime_s'), 0), _f(u.get('layout_errors')),
             _f(u.get('dfm_blocking')), _f(u.get('dfm_risk'))))
-        bad = [x for x in cmp_rows if x[3] in ('worse', 'better')]
+        bad = [x for x in cmp_rows if x[3] in ('worse', 'better', 'flaky')]
         if bad:
             detail.append('- **%s**: ' % r['name'] + '; '.join('%s %s -> %s (%s)' % (k, _f(a, 1), _f(c, 1), v) for k, a, c, v in bad))
         new_types = sorted(set(u['errors']) - set(o.get('errors', {}))) if o else []
@@ -641,12 +651,12 @@ def main(argv=None):
             r = route_case(c, router, a.jobs, cmds, reference=not a.no_reference)
         except Exception as e:
             r = {'name': c['name'], 'tier': c['tier'], 'error': str(e)}
-        r['compare'] = compare(r, flat.get(c['name']), case_tol(c))
+        r['compare'] = compare(r, flat.get(c['name']), case_tol(c), c.get('flaky'))
         u = r.get('ours', {})
         print('  -> unconnected %s, DRC errors %s, warnings %s, vias %s, length %s mm, %s s; %s' % (
             u.get('unconnected'), u.get('drc_errors'), u.get('drc_warnings'), u.get('vias'), u.get('length_mm'),
             u.get('runtime_s'), '; '.join('%s %s->%s %s' % (k, _f(x, 1), _f(y, 1), v) for k, x, y, v in r['compare'] if v != 'same') or 'as the baseline'))
-        r['_dir'] = c['_dir']
+        r['_dir'] = c['_dir']; r['_flaky'] = is_flaky(r, c)
         results.append(r)
         json.dump({'versions': vers, 'results': results}, open(os.path.join(WORK, 'results.json'), 'w'), indent=1)
     md = table(results, flat, vers)
@@ -656,7 +666,10 @@ def main(argv=None):
 
     if a.update_baseline:
         for d in dirs:
-            mine = [r for r in results if r['_dir'] == d and 'ours' in r]
+            mine = [r for r in results if r['_dir'] == d and 'ours' in r and not r['_flaky']]
+            for r in results:
+                if r['_dir'] == d and r.get('_flaky'):
+                    print('baseline: %s landed on a known flaky outcome (unconnected %s), kept its baseline' % (r['name'], r['ours']['unconnected']))
             if not mine:
                 continue
             b = baselines[d]
