@@ -6,6 +6,14 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- The tidy-up keeps what the layout rules ask for. `straighten` turns down a straighter path that runs further
+  off its reference plane (the plane fill next to the layer, as `layout-check` measures it), into a keep-out
+  region or into an RF fence strip than the track did, and its 45 degree pieces stay out of those areas.
+  `stubs` leaves nets routed to a length (differential pairs, `impedance` nets, RF net classes) at their length:
+  their dead stubs still go, but their ends are not moved to a pad centre, short pieces stay and runs are not
+  merged. On a dense 8-layer board this kept the RF pair skews and the reference-plane findings where they were.
+- Fixed: `pcb-router fence` wrote its board without the `.kicad_dru` next to it, so KiCad's DRC of the result
+  missed the neck-down rules and reported false clearance errors (`silk` after it too).
 - `rip_existing.flagged` with `layout` no longer flags RF nets for a missing ground via fence: a new route can't
   fix that (`pcb-router fence` adds the vias), and routing a matched RF pair again can leave it worse.
 - Fixed: with `rip_existing.flagged`, a flagged net whose copper may not be ripped (`protect`,

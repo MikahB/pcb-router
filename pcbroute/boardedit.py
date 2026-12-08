@@ -196,6 +196,7 @@ def fence(board, out=None, cfg=None):
         raise EditError(str(e))
     res['board'] = board
     if out and res['vias']:
+        _copy_rules(board, out, _project(board, cfg))
         args = {'board': board, 'out': out, 'vias': res['vias']}
         r = _run('add_vias', args, cfg)
         res.update(out=out, warnings=r.get('warnings', []))
@@ -400,7 +401,8 @@ def stubs(board, out=None, cfg=None, check_drc=True, locked=False):
     from . import stubs as ST
     if out:
         check_paths(board, out)
-    res = ST.plan(layout_facts(board, cfg), cfg, locked=locked)
+    facts = layout_facts(board, cfg)
+    res = ST.plan(facts, cfg, locked=locked, keep_length=_length_nets(board, cfg, facts))
     res['board'] = board
     if not out or not (res['remove'] or res['add']):
         return res
@@ -483,6 +485,18 @@ def _project(board, cfg):
     if p and os.path.exists(p):
         return p
     raise EditError('no KiCad project next to %s (%s): its net classes and rules are needed' % (board, own))
+
+
+def _length_nets(board, cfg, facts):
+    """{net: why} of the nets routed to a length that the tidy-up leaves as they are (straighten.excluded)"""
+    from .straighten import excluded
+    try:
+        from .rules import Rules
+        rules = Rules(_project(board, cfg), (cfg or {}).get('rules'))
+    except Exception:
+        rules = None
+    nets = sorted({t['net'] for t in facts.get('tracks', []) if t.get('net')})
+    return excluded({'shapes': {'_': [{'net': n} for n in nets]}}, cfg, rules)
 
 
 def _copy_rules(board, out, project):
@@ -570,6 +584,15 @@ def straighten(board, out, cfg=None, nets=None, check_drc=True, passes=2, locked
         from .neck import compile_regions
         R.neck = compile_regions(cfg or {}, b)
     before = S.stats(b)
+    ref_areas = None
+    if ((cfg or {}).get('layout_rules') or {}).get('reference'):
+        # the plane fill next to each layer, as layout-check sees it: a straighter track stays as referenced
+        from .layoutrules import reference_areas
+        try:
+            nets_all = sorted({s['net'] for ss in b['shapes'].values() for s in ss if s.get('net')})
+            ref_areas = reference_areas(layout_facts(cur, cfg), cfg, R.netclass, nets_all)
+        except Exception as e:
+            log('straighten: no reference plane areas (%s)' % e)
     try:
         cli = kicad.require_cli(cfg) if check_drc else None
     except SystemExit as e:
@@ -582,7 +605,7 @@ def straighten(board, out, cfg=None, nets=None, check_drc=True, passes=2, locked
     for k in range(passes):
         skip = set(kept_back)
         for attempt in range(4):
-            p = S.plan(b, R, cfg, nets=nets, skip_nets=skip, locked=locked)
+            p = S.plan(b, R, cfg, nets=nets, skip_nets=skip, locked=locked, ref_areas=ref_areas)
             excluded = p['excluded']
             if not p['nets']:
                 break

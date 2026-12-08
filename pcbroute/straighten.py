@@ -224,7 +224,7 @@ def _keepouts(board):
     return {L: (gs, STRtree(gs)) for L, gs in k.items()}
 
 
-def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
+def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False, ref_areas=None):
     """{'remove': [track ids], 'add': [{'net', 'layer', 'a', 'b', 'w'}], 'nets': {net: {...}}, 'excluded': {net: why}}"""
     regions = getattr(rules, 'neck', None) or []
     ex = excluded(board, cfg, rules)
@@ -236,6 +236,7 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
     ok = lambda n: want(n) and n not in ex and n not in skip_nets
     R = runs(board, ok, regions, locked)
     C = Checker(board, rules, lambda s, L: False)
+    areas = _layout_areas(board, rules, cfg, sorted({n for n, L in R}), sorted({L for n, L in R}))
     ko = _keepouts(board)
     added = {}            # layer -> (shapes, cores) planned for other nets: obstacles for the next ones
     tree = {}
@@ -246,7 +247,23 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
 
     boxes = [r['box'] for r in regions]
 
-    def bad(net, L, pts, w, fx, box):
+    def off_rules(net, L, pts):
+        """the track length of pts inside each of the net's layout-rule areas on L (keep-out regions, no reference
+        plane, the fence strip)"""
+        out = []
+        for lays, G in areas.get(net, ()):
+            if L in lays:
+                out.append(sum(LineString([p, q]).intersection(G).length for p, q in zip(pts, pts[1:]) if p != q))
+        ok = (ref_areas or {}).get(net, {}).get(L, False)
+        if ok is not False:     # the track length with no plane fill next to it (all of it when there is none)
+            tot = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(pts, pts[1:]))
+            out.append(tot if ok is None else tot - sum(LineString([p, q]).intersection(ok).length
+                                                        for p, q in zip(pts, pts[1:]) if p != q))
+        return out
+
+    def bad(net, L, pts, w, fx, box, before=None):
+        if before is not None and any(a > b + 1e-3 for a, b in zip(off_rules(net, L, pts), before)):
+            return True             # further into a keep-out or off its reference plane than the run was
         for p, q in zip(pts, pts[1:]):
             z = region_of(boxes, p, q, w / 2)
             if (box is None and z is not None) or (box is not None and (z is None or z == 'cross' or boxes[z] != box)):
@@ -270,6 +287,7 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
         new_segs = []; gone = []; before = after = corners = 0; lb = la = 0.0
         for run in R[(net, L)]:
             pts = run['pts']; n = len(pts) - 1; w = run['w']
+            was = off_rules(net, L, pts) if net in areas or net in (ref_areas or {}) else None
             res = [pts[0]]; i = 0; prev = None
             while i < n:
                 took = False
@@ -284,7 +302,7 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
                             continue        # the original next piece must still follow without an acute corner
                         if len(c) - 1 >= j - i:
                             continue        # no fewer segments
-                        if bad(net, L, c, w, fx, run['box']):
+                        if bad(net, L, c, w, fx, run['box'], was):
                             continue
                         res += c[1:]; prev = ds[-1]; i = j; took = True
                         break
@@ -294,7 +312,9 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
                     res.append(pts[i + 1]); prev = _dir(pts[i], pts[i + 1]); i += 1
             cut = 0
             if opt.get('chamfer'):
-                res, cut = chamfer(res, w, lambda c: not bad(net, L, c, w, fx, run['box']), opt.get('chamfer_max', 1.0))
+                # a 45 degree piece stays out of the net's layout-rule areas altogether
+                res, cut = chamfer(res, w, lambda c: not bad(net, L, c, w, fx, run['box']) and
+                                   not any(x > 1e-3 for x in off_rules(net, L, c)), opt.get('chamfer_max', 1.0))
             if len(res) - 1 < n or cut:
                 gone += run['ids']; before += n; after += len(res) - 1; corners += cut
                 lb += plen(pts); la += plen(res)
@@ -315,6 +335,21 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
                 fs.append(sh); fc.append(core(sh))
             tree[L] = STRtree([c[0] for c in fc])
     return out
+
+
+def _layout_areas(board, rules, cfg, nets, layers):
+    """{net: [(layers, geometry)]}: the router's own layout-rule areas for the net (layoutrules.router_rules:
+    keep-out regions, the area with no reference plane, the fence strip), which a straighter path may not enter
+    further than the run did. Empty without layout_rules or a netclass"""
+    netclass = getattr(rules, 'netclass', None)
+    if not netclass or not (cfg or {}).get('layout_rules'):
+        return {}
+    from .layoutrules import router_rules
+    try:
+        rr = router_rules(cfg, board, netclass, nets, layers)
+    except Exception:
+        return {}
+    return {n: [(tuple(lays), G) for lays, G, cost in v] for n, v in rr.items()}
 
 
 def chamfer(pts, w, ok, cmax=1.0):

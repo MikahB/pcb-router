@@ -689,6 +689,46 @@ def referenced_area(board, layer, planes):
     return unary_union(out) if out else None
 
 
+def reference_areas(facts, cfg, netclass, nets):
+    """{net: {layer: geometry}}: for each net of a reference rule (require or prefer), the area of each layer that
+    has plane fill next to it (either adjacent layer, or both with need "both"), from the zone fills of facts as
+    check_reference sees them. A tidy-up step that moves a track compares how much of it lies outside"""
+    S = settings(cfg)
+    if S is None or not facts.get('zones'):
+        return {}
+    _, _, _, _, _, unary_union = _shp()
+    stack = facts['layers']
+    fills = {}
+    for z in facts['zones']:
+        fills.setdefault(z['layer'], []).append((z['net'], rings_poly(z['fill'])))
+    out = {}
+    for rule in S['reference']:
+        if rule['mode'] not in ('require', 'prefer'):
+            continue
+        sel = Sel(rule['classes'], rule['nets'])
+        mine = [n for n in nets if sel(n, netclass(n))]
+        if not mine:
+            continue
+        planes = [re.compile(p) for p in plane_nets(S, rule)]
+        ok = {}
+        for L in stack:
+            refs = []
+            for M in neighbours(stack, L):
+                gs = [g for n, g in fills.get(M, []) if any(p.search(n) for p in planes)]
+                refs.append(unary_union(gs) if gs else None)
+            if rule.get('need', 'either') == 'both':
+                g = None if any(r is None for r in refs) or not refs else refs[0]
+                for r in refs[1:]:
+                    g = g.intersection(r) if g is not None else None
+            else:
+                rs = [r for r in refs if r is not None]
+                g = unary_union(rs) if rs else None
+            ok[L] = g
+        for n in mine:
+            out.setdefault(n, ok)
+    return out
+
+
 def router_rules(cfg, board, netclass, nets, layers, width=None):
     """{net: [(layers, geometry, cost)]}: cost None for a hard keep-out. netclass(net) -> class name, width(net) -> its
     track width (the areas grow by half of it, so the copper keeps out, not only the centreline). layers: the
