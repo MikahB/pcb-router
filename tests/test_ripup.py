@@ -163,6 +163,29 @@ def test_resolve_runs_em_check(tmp_path):
     assert ripup.resolve({'rip_existing': True}, cfg['board_json']) == {}         # no checks asked: nothing runs
 
 
+
+def test_a_flagged_net_that_may_not_be_ripped_is_not_routed_again(tmp_path):
+    # V is flagged (crosstalk), but protect keeps its copper: routing it again would add a second route next to
+    # the old one, so it leaves the flagged set
+    cfg, b = build(tmp_path)
+    cfg = em_cfg(cfg)
+    cfg['rip_existing'] = {'flagged': 'em'}
+    cfg['protect'] = ['^V$']
+    logs = []
+    found = ripup.resolve(cfg, cfg['board_json'], log=logs.append)
+    assert found == {} and cfg['rip_existing']['flagged_nets'] == []
+    assert any('kept as they are' in x for x in logs) and any('protected or locked net' in x for x in logs)
+    # every board track of V locked in KiCad: the same
+    cfg, b = build(tmp_path, locked=('V',))
+    cfg = em_cfg(cfg)
+    cfg['rip_existing'] = {'flagged': 'em'}
+    assert ripup.resolve(cfg, cfg['board_json'], log=lambda *a: None) == {}
+    # honor_locked false: KiCad's lock doesn't hold, V is routed again
+    cfg, b = build(tmp_path, locked=('V',))
+    cfg = em_cfg(cfg)
+    cfg['rip_existing'] = {'flagged': 'em', 'honor_locked': False}
+    assert list(ripup.resolve(cfg, cfg['board_json'], log=lambda *a: None)) == ['V']
+
 # ---- the router fixes the board ---------------------------------------------------------------------------------
 def test_default_keeps_the_board_tracks(tmp_path):
     cfg, b = build(tmp_path)

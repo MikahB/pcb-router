@@ -6,6 +6,10 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- Fixed: with `rip_existing.flagged`, a flagged net whose copper may not be ripped (`protect`,
+  `protect_classes`, `rip_existing.locked`, or every track locked in KiCad) was routed again by a stage that
+  selects the flagged nets, so the board got a second route next to the old one. Such nets now leave the flagged
+  set, and the log lists them with the reason.
 - More 45 degree corners from the tidy-up: a 90 degree corner whose first or last piece (the one at the pad or
   via) is too short for a cut of half its length now gets a cut that takes that piece whole, so a short jog out
   of a pad becomes one 45 degree piece. The 90 degree corner count (log, `report.md`, `pcb-router straighten`)
