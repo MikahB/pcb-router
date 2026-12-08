@@ -6,6 +6,9 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- Runs are repeatable: the board is now read with its tracks and vias in a fixed order. KiCad saves new tracks in
+  the order of their random UUIDs, and the router breaks ties by input order, so the same board, code and seeds
+  could route differently from one run to the next (a regression board left 3 or 7 nets unconnected).
 - The tidy-up keeps what the layout rules ask for. `straighten` turns down a straighter path that runs further
   off its reference plane (the plane fill next to the layer, as `layout-check` measures it), into a keep-out
   region or into an RF fence strip than the track did, and its 45 degree pieces stay out of those areas.
