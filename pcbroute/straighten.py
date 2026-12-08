@@ -331,8 +331,10 @@ def chamfer(pts, w, ok, cmax=1.0):
             out.append(b); continue
         leg = min(cmax, lens[k - 1] / 2, lens[k] / 2)
         while leg * math.sqrt(2) >= w - 1e-9 and leg > 1e-3:
-            p = _k((b[0] - u[0] * leg, b[1] - u[1] * leg)); q = _k((b[0] + v[0] * leg, b[1] + v[1] * leg))
-            if ok([p, q]):
+            du = (round(u[0] * leg, SNAP), round(u[1] * leg, SNAP))     # offsets rounded, not the points: a cut
+            dv = (round(v[0] * leg, SNAP), round(v[1] * leg, SNAP))     # between two diagonals stays exactly straight
+            p = _k((b[0] - du[0], b[1] - du[1])); q = _k((b[0] + dv[0], b[1] + dv[1]))
+            if octilinear(p, q) and ok([p, q]):
                 out += [p, q]; cut += 1
                 break
             leg /= 2

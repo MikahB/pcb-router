@@ -739,6 +739,17 @@ def tidy_report(cfg, cur, report):
             t['stubs_removed'], t['chamfered']))
 
 
+def islands_worse(d, d2):
+    """straighten's gate: a net with more unconnected items than before, or a net with a real gap (not zone to zone)
+    that had none. Not the count of real gaps: straighter tracks change the zone refill, and KiCad then names a gap
+    by other items (pad to pad instead of zone to zone) with the same islands"""
+    import collections
+    per = lambda x: collections.Counter(u['net'] for u in x.get('raw_unconnected') or [])
+    p, p2 = per(d), per(d2)
+    return d2['unconnected'] > d['unconnected'] or any(n > p.get(k, 0) for k, n in p2.items()) or \
+        bool(set(d2['unconnected_nets']) - set(d['unconnected_nets']))
+
+
 def straighten_step(cfg, cur, d, added, report):
     """finish.straighten: fewer, straighter tracks on the cleaned-up board (straighten.py). The router's own locked
     copper (bus stages) is straightened too, the user's locked tracks are not; KiCad's DRC puts back every net that
@@ -757,7 +768,7 @@ def straighten_step(cfg, cur, d, added, report):
     copy_project(cfg, nxt)
     added += r['added']
     d2 = drc_summary(cfg, nxt, added)
-    if d2 is None or d2['unconnected_real'] > d['unconnected_real'] or d2['unconnected'] > d['unconnected']:
+    if d2 is None or islands_worse(d, d2):
         log('straighten: the board got worse (%s), keeping %s' % (short(d2) if d2 else 'DRC failed', os.path.basename(cur)))
         return cur, d
     b, f = r['before'], r['after']

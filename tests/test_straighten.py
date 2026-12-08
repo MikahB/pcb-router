@@ -284,3 +284,17 @@ def test_straighten_a_board(tmp_path):
     p = subprocess.run([sys.executable, '-m', 'pcbroute', 'straighten', s1, str(tmp_path / 's3.kicad_pcb'), '--no-drc'],
                        capture_output=True, text=True)
     assert p.returncode == 0 and '1 nets straightened' in p.stdout, p.stderr
+
+
+def test_the_run_gate_counts_islands_not_how_kicad_names_a_gap():
+    from pcbroute.__main__ import islands_worse
+
+    def d(*gaps):           # gaps: (net, real)
+        return {'unconnected': len(gaps), 'unconnected_real': sum(r for _, r in gaps),
+                'unconnected_nets': sorted({n for n, r in gaps if r}), 'raw_unconnected': [{'net': n} for n, _ in gaps]}
+    before = d(('GND', False), ('GND', True), ('+1V8', True), ('SIG', True))
+    # the same islands, a zone-to-zone gap of GND now named pad to pad: not worse
+    assert not islands_worse(before, d(('GND', True), ('GND', True), ('+1V8', True), ('SIG', True)))
+    # one more gap on a net, or a net newly with a real gap: worse
+    assert islands_worse(before, d(('GND', False), ('GND', True), ('+1V8', True), ('+1V8', True), ('SIG', True)))
+    assert islands_worse(before, d(('GND', False), ('GND', True), ('+3V3', True), ('SIG', True)))
