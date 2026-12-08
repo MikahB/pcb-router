@@ -316,3 +316,24 @@ def test_corners_on_a_via_or_inside_a_pad_do_not_count():
     L = tracks('A', [(0, 0), (2, 0), (2, 2)], 'a') + tracks('B', [(0, 5), (2, 5), (2, 7)], 'b')
     assert S.stats(board(L))['corners_90'] == 2
     assert S.stats(board(L + [via('A', 2, 0, r=0.2), pad('B', 2, 5, h=0.2)]))['corners_90'] == 0
+
+
+def test_a_straighter_path_does_not_leave_the_reference_plane():
+    # FAST runs (0, 0) -> (3, 0) -> (3, 3) over an L-shaped ground fill on the layer below; the diagonal shortcut
+    # would cross the corner with no plane under it, so the run keeps its two pieces
+    class RefRules(Rules):
+        def netclass(self, n):
+            return 'FAST' if n == 'A' else 'Default'
+    pts = [(0, 0), (1.5, 0), (3, 0), (3, 1.5), (3, 3)]
+    L = [[[-0.5, -0.5], [3.5, -0.5], [3.5, 3.5], [2.5, 3.5], [2.5, 0.5], [-0.5, 0.5]]]
+    b = board([pad('A', 0, 0, h=0.05), pad('A', 3, 3, h=0.05, ref='U2.1')] + tracks('A', pts, 't'))
+    b['zones'] = [{'layers': ['B.Cu'], 'net': 'GND', 'name': 'GND', 'pts': L, 'priority': 0}]
+    b['pads'] = [{'ref': 'U1', 'n': '1', 'net': 'A', 'x': 0, 'y': 0}, {'ref': 'U2', 'n': '1', 'net': 'A', 'x': 3, 'y': 3}]
+    b['footprints'] = []
+    cfg = {'layout_rules': {'reference': [{'classes': ['FAST'], 'mode': 'require'}], 'fence': False}}
+    free = S.plan(b, RefRules(), NO_CHAMFER)
+    assert any(abs(s['a'][0] - s['b'][0]) > 1 and abs(s['a'][1] - s['b'][1]) > 1 for s in free['add'])   # a diagonal
+    p = S.plan(b, RefRules(), dict(cfg, **NO_CHAMFER))
+    for s in p['add']:
+        assert not (abs(s['a'][0] - s['b'][0]) > 1 and abs(s['a'][1] - s['b'][1]) > 1)
+    assert connected(p['add'], (0, 0), (3, 3)) if p['add'] else True

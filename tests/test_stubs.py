@@ -87,3 +87,13 @@ def test_locked_stubs_stay_unless_asked():
     assert 'stub-left' not in r['remove'] and {'stub-up-1', 'stub-up-2'} <= set(r['remove'])
     assert 'stub-left' in stubs.plan(f, locked=True)['remove']
     assert 'stub-left' in stubs.plan(f, locked=lambda t: t['id'] == 'stub-left')['remove']
+
+
+def test_a_net_routed_to_a_length_keeps_its_ends_and_pieces():
+    # FLASH_D1 as a differential pair half (or an RF line): its dead stub still goes, but its end is not moved to
+    # the ball's centre and its runs are not merged, so the length it was routed to stays
+    r = stubs.plan(c13_board(), keep_length={'/FLASH_D1': 'differential pair'})
+    assert not [s for s in r['snapped'] if s['net'] == '/FLASH_D1']
+    assert not [m for m in r['merged'] if m['net'] == '/FLASH_D1']
+    assert 'leftover' in r['remove']                         # the dead stub still goes
+    assert {'d1-b', 'd1-c'}.isdisjoint(r['remove'])

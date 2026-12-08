@@ -127,10 +127,13 @@ class Net:
                    if k not in self.gone)
 
 
-def plan(facts, cfg=None, nets=None, locked=False):
+def plan(facts, cfg=None, nets=None, locked=False, keep_length=None):
     """{'remove': [uuid], 'add': [track], 'stubs': [...], 'kept': [...], 'snapped': [...], 'short': [...],
     'merged': [...]}: the edits that tidy the tracks of facts (all nets, or `nets`). Locked tracks stay unless
-    locked is True, or a function of the track that says True"""
+    locked is True, or a function of the track that says True. keep_length: nets routed to a length (differential
+    pairs, impedance and RF nets, as straighten.excluded gives them): their dead stubs still go, but their ends are
+    not moved to a pad centre, their short pieces stay and their runs are not merged"""
+    keep_length = keep_length or {}
     st = ((cfg or {}).get('finish') or {}).get('stubs')
     C = dict(DEFAULTS, **(st if isinstance(st, dict) else {}))
     fills = _fill(facts)
@@ -150,7 +153,7 @@ def plan(facts, cfg=None, nets=None, locked=False):
     for n, d in sorted(by.items()):
         fl = [(L, g) for (nn, L), gs in fills.items() if nn == n for g in gs]
         N = Net(n, d['segs'], d['vias'], d['pads'], fl, layers)
-        _tidy(N, C, out, locked)
+        _tidy(N, dict(C, snap=False, short=False, merge=False) if n in keep_length else C, out, locked)
     return out
 
 
