@@ -214,6 +214,8 @@ def resolve(cfg, board_json, log=print):
     if not srcs:
         return {}
     found = run_checks(cfg, board_json, [x for x in SOURCES if x in srcs], log)
+    kept = locked_flagged(cfg, board_json, found)
+    found = {n: v for n, v in found.items() if n not in kept}
     top = cfg.get('rip_existing')
     # off at the top (only stages ask): keep it off there, the stages inherit the nets
     rx = {'all': True} if top is True else dict(top) if isinstance(top, dict) else {'enabled': False}
@@ -224,4 +226,51 @@ def resolve(cfg, board_json, log=print):
                                                     (': ' + ', '.join(sorted(found)[:12]) + (' ...' if len(found) > 12 else '')) if found else ''))
     for n, why in sorted(found.items())[:40]:
         log('  %s: %s' % (n, why))
+    if kept:
+        log('rip_existing: %d flagged nets kept as they are (their copper may not be ripped, so routing them again '
+            'would only add copper): %s' % (len(kept), ', '.join(sorted(kept)[:12]) + (' ...' if len(kept) > 12 else '')))
+        for n, why in sorted(kept.items())[:40]:
+            log('  %s: %s' % (n, why))
     return found
+
+
+def locked_flagged(cfg, board_json, found):
+    """{net: why} of the flagged nets whose board copper stays (protect, protect_classes, rip_existing.locked, or
+    every board track of the net locked in KiCad): a stage that routed them again would add a second route next to
+    the old one"""
+    import json, os
+    if not found:
+        return {}
+    S = settings(cfg)
+    if S is None:
+        for st in cfg.get('stages', []):
+            try:
+                S = settings(cfg, st)
+            except ValueError:
+                continue
+            if S is not None:
+                break
+    if S is None:
+        return {}
+    netclass = None
+    if cfg.get('project'):
+        try:
+            from .rules import Rules
+            netclass = Rules(cfg['project'], cfg.get('rules')).netclass
+        except Exception:
+            netclass = None
+    pol = Policy(S, netclass)
+    trk = {}
+    if S['honor_locked'] and board_json and os.path.exists(board_json):
+        b = json.load(open(board_json))
+        for L, shp in b['shapes'].items():
+            for s in shp:
+                if s['k'] == 'seg' and s.get('ref') == 'trk' and s.get('id') and s.get('net') in found:
+                    trk.setdefault(s['net'], []).append(bool(s.get('locked')))
+    out = {}
+    for n, why in found.items():
+        if pol.locked_net(n):
+            out[n] = '%s; protected or locked net' % why
+        elif trk.get(n) and all(trk[n]):
+            out[n] = '%s; every track locked in KiCad' % why
+    return out
