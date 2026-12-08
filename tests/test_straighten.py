@@ -12,6 +12,9 @@ class Rules:
         return 0.1
 
 
+NO_CHAMFER = {'finish': {'straighten': {'chamfer': False}}}
+
+
 def pad(net, x, y, h=0.2, ref='U1.1'):
     return {'k': 'poly', 'pts': [[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]], 'net': net, 'ref': ref}
 
@@ -89,8 +92,12 @@ def test_a_track_left_as_it_was_when_every_shortcut_violates():
     pts = [(0, 0), (1, 0), (1, 1), (2, 1)]
     shapes = [pad('A', 0, 0), pad('A', 2, 1, ref='U2.1')] + tracks('A', pts, 't')
     shapes += [pad('B', 1.0, 0.5, h=0.15, ref='U3.1')]          # inside the corner: every shortcut crosses it
-    p = S.plan(board(shapes), Rules())
+    p = S.plan(board(shapes), Rules(), NO_CHAMFER)
     assert p['nets'] == {} and p['add'] == []
+    # the corners still get a small chamfer that clears the pad
+    p = S.plan(board(shapes), Rules())
+    assert p['nets']['A']['chamfered'] == 2 and p['nets']['A']['segments_after'] == 5
+    angles_ok(p['add'])
 
 
 def test_pairs_excluded_and_locked_tracks_kept():
@@ -150,7 +157,95 @@ def test_neck_regions():
 def test_stats():
     pts = staircase()
     st = S.stats(board(tracks('A', pts, 't') + tracks('B', [(0, 5), (1, 5.3)], 'b')))
-    assert st['segments'] == 14 and st['off_angle'] == 1 and st['vias'] == 0
+    assert st['segments'] == 14 and st['off_angle'] == 1 and st['vias'] == 0 and st['corners_90'] == 12
+
+
+# --- the tidy-up: zig-zags, 90 degree corners, connectivity ---------------------------------------------------------
+
+def ends_of(segs):
+    """the points where an odd number of track ends meet: a run's two ends"""
+    from collections import Counter
+    c = Counter(S._k(tuple(p)) for s in segs for p in (s['a'], s['b']))
+    return {p for p, n in c.items() if n % 2}
+
+
+def connected(segs, a, b):
+    adj = {}
+    for s in segs:
+        p, q = S._k(tuple(s['a'])), S._k(tuple(s['b']))
+        adj.setdefault(p, set()).add(q); adj.setdefault(q, set()).add(p)
+    seen, todo = {a}, [a]
+    while todo:
+        for q in adj.get(todo.pop(), ()):
+            if q not in seen:
+                seen.add(q); todo.append(q)
+    return b in seen
+
+
+def test_a_zig_zag_becomes_one_straight_piece_and_stays_connected():
+    pts = [(0, 0), (0.5, 0), (0.5, 0.2), (1.0, 0.2), (1.0, 0), (1.5, 0), (1.5, 0.2), (2.0, 0.2), (2.0, 0), (3, 0)]
+    b = board([pad('A', 0, 0, h=0.05), pad('A', 3, 0, h=0.05, ref='U2.1')] + tracks('A', pts, 't'))
+    p = S.plan(b, Rules())
+    assert [sorted([tuple(s['a']), tuple(s['b'])]) for s in p['add']] == [[(0, 0), (3, 0)]]
+    assert p['nets']['A']['segments_before'] == 9 and p['nets']['A']['segments_after'] == 1
+    assert connected(p['add'], (0, 0), (3, 0))
+
+
+def test_collinear_pieces_merge():
+    pts = [(0, 0), (0.3, 0.3), (0.7, 0.7), (1.0, 1.0), (2.0, 1.0)]
+    b = board([pad('A', 0, 0, h=0.05), pad('A', 2, 1, h=0.05, ref='U2.1')] + tracks('A', pts, 't'))
+    p = S.plan(b, Rules())
+    assert p['nets']['A']['segments_after'] == 2 and p['nets']['A']['chamfered'] == 0
+    assert ends_of(p['add']) == {(0, 0), (2, 1)}
+
+
+def pieces(p):
+    return {tuple(sorted([tuple(float(v) for v in s['a']), tuple(float(v) for v in s['b'])])) for s in p['add']}
+
+
+def corner_board(*extra):
+    # an L whose diagonal shortcut would need as many pieces: only the chamfer changes it
+    pts = [(0, 0), (3, 0), (3, 1)]
+    return board([pad('A', 0, 0, h=0.05), pad('A', 3, 1, h=0.05, ref='U2.1')] + list(extra) + tracks('A', pts, 't'))
+
+
+def test_a_90_degree_corner_is_chamfered():
+    p = S.plan(corner_board(), Rules())
+    assert p['nets']['A']['chamfered'] == 1
+    assert pieces(p) == pieces({'add': [{'a': [0, 0], 'b': [2.5, 0]}, {'a': [2.5, 0], 'b': [3, 0.5]}, {'a': [3, 0.5], 'b': [3, 1]}]})
+    assert p['nets']['A']['length_after'] < p['nets']['A']['length_before']
+    assert p['nets']['A']['segments_before'] == 2 and p['nets']['A']['segments_after'] == 3
+    angles_ok(p['add'])
+    assert connected(p['add'], (0, 0), (3, 1))
+    # chamfer_max sets the largest cut
+    p = S.plan(corner_board(), Rules(), {'finish': {'straighten': {'chamfer_max': 0.2}}})
+    assert ((2.8, 0.0), (3.0, 0.2)) in pieces(p)
+    assert S.plan(corner_board(), Rules(), NO_CHAMFER)['nets'] == {}
+
+
+def via(net, x, y, r=0.05):
+    return {'k': 'circ', 'x': x, 'y': y, 'r': r, 'net': net, 'ref': 'via'}
+
+
+def test_an_obstacle_makes_the_chamfer_smaller_or_keeps_the_corner():
+    # a via of another net inside the corner: the 0.5 mm cut would pass too close, a 0.25 mm one clears it
+    p = S.plan(corner_board(via('B', 2.7, 0.3)), Rules())
+    assert ((2.75, 0.0), (3.0, 0.25)) in pieces(p)
+    # closer to the corner (still clear of both straight pieces): no cut fits, the corner stays
+    p = S.plan(corner_board(via('B', 2.799, 0.201)), Rules())
+    assert p['nets'] == {} and p['add'] == []
+
+
+def test_rf_class_nets_stay_unless_asked():
+    class RFRules(Rules):
+        def netclass(self, n):
+            return 'RF_50' if n == 'ANT' else 'Default'
+    pts = staircase()
+    b = board([pad('ANT', *pts[0]), pad('ANT', *pts[-1], ref='U2.1')] + tracks('ANT', pts, 't'))
+    p = S.plan(b, RFRules())
+    assert p['nets'] == {} and p['excluded'] == {'ANT': 'RF net class'}
+    p = S.plan(b, RFRules(), {'finish': {'straighten': {'rf': True}}})
+    assert p['nets']['ANT']['segments_after'] == 2
 
 
 # --- on a KiCad board --------------------------------------------------------------------------------------------

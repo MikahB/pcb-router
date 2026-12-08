@@ -1476,7 +1476,7 @@
      "description": "Last step of a run: drop duplicate tracks, then every track and via KiCad's DRC calls dangling (the board's own copper too: a via connected on one layer carries nothing), until none is left; kept only when nothing gets less connected (default true)"
     },
     "straighten": {
-     "description": "After the cleanup: fewer, straighter tracks. Per net and layer, a run between pads, vias and branches becomes the fewest 0/45/90 degree pieces that keep the clearances and are no longer (pcb-router straighten); the router's own locked tracks too, the user's not. KiCad's DRC puts back every net that gets less connected or gains a violation. true, or an object (default false)",
+     "description": "Part of the tidy-up, after the cleanup and the stubs: fewer, straighter tracks. Per net and layer, a run between pads, vias and branches becomes the fewest 0/45/90 degree pieces that keep the clearances and are no longer (pcb-router straighten), then its 90 degree corners are chamfered with a 45 degree piece where the clearances allow; the router's own locked tracks too, the user's not. KiCad's DRC puts back every net that gets less connected or gains a violation. Default on: true, false, or an object",
      "oneOf": [
       {
        "type": "boolean"
@@ -1485,16 +1485,40 @@
        "type": "object",
        "additionalProperties": false,
        "properties": {
+        "comment": {
+         "type": "string"
+        },
         "exclude": {
          "type": "array",
          "items": {
           "type": "string"
          },
-         "description": "Net regexes left as routed (RF, controlled impedance, length-matched groups); differential pairs and the nets of an impedance rule are always left alone"
+         "description": "Net regexes left as routed (controlled impedance, length-matched groups); differential pairs, the nets of an impedance rule and RF net classes are always left alone"
+        },
+        "chamfer": {
+         "type": "boolean",
+         "description": "Cut 90 degree corners with a 45 degree piece where the clearances allow (default true)"
+        },
+        "chamfer_max": {
+         "type": "number",
+         "description": "The longest cut along each piece of a corner, mm (default 1.0; at most half of each piece)"
+        },
+        "rf": {
+         "type": "boolean",
+         "description": "Straighten the nets of RF net classes (layout_rules.rf_classes) too (default false)"
+        },
+        "passes": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "Straighten passes at most, each checked with KiCad's DRC; stops early when a pass changes nothing (default 4)"
         }
        }
       }
      ]
+    },
+    "tidy": {
+     "type": "boolean",
+     "description": "The tidy-up at the end of a run: stubs (track ends into a pour or nowhere), straighten (straighter tracks, 45 degree corners). Default true; false (or run --no-tidy) skips both, the dangling cleanup still runs"
     },
     "plain_pairs": {
      "type": "integer",

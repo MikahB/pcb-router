@@ -4,7 +4,7 @@
 #   pcb-router plan board.kicad_pcb -o route.json     a starter intent config
 #   pcb-router check route.json                       is the config consistent with the board
 #   pcb-router explain route.json                     what the config turns into (stages)
-#   pcb-router run route.json [--stages a,b] [--redo] [--resume] [--jobs N] [--no-finish]
+#   pcb-router run route.json [--stages a,b] [--redo] [--resume] [--jobs N] [--no-finish] [--no-tidy]
 #   pcb-router apply route.json out.kicad_pcb         stages only, no finish rounds
 #   pcb-router zones route.json                       the working copy alone (zones, cleanup): DRC, PNG
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, time, copy
@@ -635,6 +635,15 @@ def dangling_ids(r):
             if it.get('uuid') and item(it)['net'] not in open_nets]
 
 
+def ours(added):
+    """a function of a track: True for copper the router added in this run (its own locked bus tracks too)"""
+    def seg(net, layer, a, b):
+        a, b = tuple(round(v, 4) for v in a), tuple(round(v, 4) for v in b)
+        return (net, layer, min(a, b), max(a, b))
+    mine = {seg(r['net'], r['layer'], r['a'], r['b']) for r in added if r.get('k') != 'via' and r.get('a') is not None}
+    return lambda s: seg(s['net'], s['layer'], s['a'], s['b']) in mine
+
+
 def tidy_stubs(cfg, cur, d, added, report):
     """track hygiene (stubs.py) on the routed board, kept only when KiCad's DRC is no worse: tracks that end in a
     pour or nowhere, ends beside a pad, short leftovers, collinear runs. Returns (board, drc summary)"""
@@ -644,7 +653,7 @@ def tidy_stubs(cfg, cur, d, added, report):
         if os.path.exists(x):
             os.remove(x)
     try:
-        r = stubs(cur, nxt, cfg)
+        r = stubs(cur, nxt, cfg, locked=ours(added))
     except EditError as e:
         log('stubs: %s' % e); return cur, d
     n = {k: len(r[k]) for k in ('stubs', 'short', 'snapped', 'merged', 'kept')}
@@ -706,18 +715,39 @@ def cleanup(cfg, cur, d, added, report, tries=5, prefix='routed_clean'):
     return best, bd
 
 
+def tidy_stats(cfg, board):
+    """segments, length, 90 degree corners of a board (straighten.stats), None when it can't be read"""
+    from . import boardedit as E
+    from .straighten import stats
+    try:
+        return stats(E._extract(board, cfg))
+    except Exception as e:          # the numbers are for the report: never a reason to stop the run
+        log('tidy: could not count the tracks of %s: %s' % (os.path.basename(board), e))
+        return None
+
+
+def tidy_report(cfg, cur, report):
+    """report['tidy']: before and after the whole tidy-up (cleanup, stubs, straighten), logged in one line"""
+    t = report['tidy']
+    t['after'] = tidy_stats(cfg, cur)
+    t['stubs_removed'] = (report.get('stubs') or {}).get('stubs', 0)
+    t['chamfered'] = (report.get('straighten') or {}).get('chamfered', 0)
+    b, f = t['before'], t['after']
+    if b and f:
+        log('tidy: segments %d -> %d, length %.1f -> %.1f mm, 90 degree corners %d -> %d, %d stubs removed, %d corners chamfered' % (
+            b['segments'], f['segments'], b['length_mm'], f['length_mm'], b['corners_90'], f['corners_90'],
+            t['stubs_removed'], t['chamfered']))
+
+
 def straighten_step(cfg, cur, d, added, report):
     """finish.straighten: fewer, straighter tracks on the cleaned-up board (straighten.py). The router's own locked
     copper (bus stages) is straightened too, the user's locked tracks are not; KiCad's DRC puts back every net that
     got worse. Returns (board, drc summary)"""
     from . import boardedit as E
-    def seg(net, layer, a, b):
-        a, b = tuple(round(v, 4) for v in a), tuple(round(v, 4) for v in b)
-        return (net, layer, min(a, b), max(a, b))
-    mine = {seg(r['net'], r['layer'], r['a'], r['b']) for r in added if r.get('k') != 'via' and r.get('a') is not None}
+    from .straighten import options
     nxt = os.path.join(cfg['out'], 'routed_straight.kicad_pcb')
     try:
-        r = E.straighten(cur, nxt, cfg=cfg, locked=lambda s: seg(s['net'], s['layer'], s['a'], s['b']) in mine, log=log)
+        r = E.straighten(cur, nxt, cfg=cfg, locked=ours(added), log=log, passes=int(options(cfg).get('passes', 4)))
     except E.EditError as e:
         log('straighten failed, keeping %s: %s' % (os.path.basename(cur), e))
         return cur, d
@@ -731,9 +761,9 @@ def straighten_step(cfg, cur, d, added, report):
         log('straighten: the board got worse (%s), keeping %s' % (short(d2) if d2 else 'DRC failed', os.path.basename(cur)))
         return cur, d
     b, f = r['before'], r['after']
-    log('after straighten: %d nets, segments %d -> %d, length %.0f -> %.0f mm (%d put back by DRC): %s' % (
-        r['nets_changed'], b['segments'], f['segments'], b['length_mm'], f['length_mm'], len(r['kept_back']), short(d2)))
-    report['straighten'] = {k: r[k] for k in ('before', 'after', 'nets_changed', 'kept_back')}
+    log('after straighten: %d nets, segments %d -> %d, length %.0f -> %.0f mm, %d corners chamfered (%d nets put back by DRC): %s' % (
+        r['nets_changed'], b['segments'], f['segments'], b['length_mm'], f['length_mm'], r['chamfered'], len(r['kept_back']), short(d2)))
+    report['straighten'] = {k: r[k] for k in ('before', 'after', 'nets_changed', 'kept_back', 'chamfered')}
     report['rounds'].append({'board': nxt, 'drc': d2, 'dangling': [], 'straighten': True})
     return nxt, d2
 
@@ -998,16 +1028,22 @@ def run(cfg, a):
             cur, d = plain_pass(cfg, a, cur, d, added, report)
         if rounds:
             checkpoint('plain', rounds)
+    # the tidy-up (finish.tidy, default on; --no-tidy): stubs, then straighter tracks with 45 degree corners
+    tidy = cfg.get('finish', {}).get('tidy', True) is not False
+    if tidy and step not in ('cleanup', 'straighten') and d is not None:
+        report['tidy'] = {'before': tidy_stats(cfg, cur)}
     if step not in ('cleanup', 'straighten') and d is not None and cfg.get('finish', {}).get('cleanup', True):
         cur, d = cleanup(cfg, cur, d, added, report)
-        if cfg.get('finish', {}).get('stubs', True) is not False:
+        if tidy and cfg.get('finish', {}).get('stubs', True) is not False:
             cur, d = tidy_stubs(cfg, cur, d, added, report)
         if rounds:
             checkpoint('cleanup', rounds)
-    if step != 'straighten' and d is not None and cfg.get('finish', {}).get('straighten'):
+    if tidy and step != 'straighten' and d is not None and cfg.get('finish', {}).get('straighten', True) is not False:
         cur, d = straighten_step(cfg, cur, d, added, report)
         if rounds:
             checkpoint('straighten', rounds)
+    if report.get('tidy', {}).get('before'):
+        tidy_report(cfg, cur, report)
     final = os.path.join(cfg['out'], 'routed.kicad_pcb')
     shutil.copy(cur, final); copy_project(cfg, final)
     try:        # saved with its zones filled: fabrication plots the stored fill, not KiCad's refill
@@ -1121,6 +1157,15 @@ def report_md(rep):
             L.append('- %s: moved %d vias; dropped %s' % (name, len(x.get('nudged', [])), ', '.join(
                 '%s (%s)' % (d['net'].split('/')[-1], d['rule']) for d in x.get('dropped', [])) or 'nothing'))
     L += ['', 'Exact-check violations written: %d' % rep.get('exact_written', 0)]
+    t = rep.get('tidy')
+    if t and t.get('before') and t.get('after'):
+        b, f = t['before'], t['after']
+        L += ['', '## Tidy-up', '', '| | before | after |', '|---|---|---|',
+              '| segments | %d | %d |' % (b['segments'], f['segments']),
+              '| track length (mm) | %.1f | %.1f |' % (b['length_mm'], f['length_mm']),
+              '| 90 degree corners | %d | %d |' % (b['corners_90'], f['corners_90']),
+              '| shorter than 0.1 mm | %d | %d |' % (b['shorter_than_0.1mm'], f['shorter_than_0.1mm']),
+              '', '%d stubs removed, %d corners chamfered.' % (t.get('stubs_removed', 0), t.get('chamfered', 0))]
     st = rep.get('straighten')
     if st:
         b, f = st['before'], st['after']
@@ -1267,6 +1312,8 @@ def main():
     for c in ('run', 'apply'):
         s = sub.add_parser(c); s.add_argument('config')
         s.add_argument('--stages'); s.add_argument('--redo', action='store_true'); s.add_argument('--no-finish', action='store_true')
+        s.add_argument('--no-tidy', action='store_true',
+                       help='skip the tidy-up at the end (stubs, straighter tracks, 45 degree corners): finish.tidy false')
         s.add_argument('--resume', action='store_true',
                        help='continue the finish phase from its last checkpoint (finish_state.json) and keep the stage '
                             'results, even when the code or config changed since: to try a fix in the finish code')
@@ -1281,6 +1328,8 @@ def main():
     if a.cmd in ('detect', 'plan'):
         return detect_cmd(a)
     cfg = load_cfg(a.config)
+    if getattr(a, 'no_tidy', False):
+        cfg.setdefault('finish', {})['tidy'] = False
     prepare_board(cfg, force=a.cmd == 'zones')
     if a.cmd == 'zones':
         return zones_cmd(cfg)

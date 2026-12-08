@@ -328,14 +328,15 @@ def _progress(st):
 
 @mcp.tool(annotations=WRITE_OUT)
 def run(config: str, stages: list[str] | None = None, redo: bool = False, no_finish: bool = False,
-        jobs: int | None = None, reuse_stages: bool = False, resume: bool = False) -> dict:
+        jobs: int | None = None, reuse_stages: bool = False, resume: bool = False, no_tidy: bool = False) -> dict:
     """Route the board: the config's stages, KiCad DRC, finish rounds, diagnosis and report. Starts in the
     background and returns at once (a run takes minutes to an hour); follow it with run_status. Results go to
     the config's output folder, never to the input board. stages: only these stage names (others reused);
     redo: run them even if nothing changed; no_finish: stop after the stages; jobs: worker processes (default:
     all cores but two); reuse_stages: keep the stage results on disk even after a config or code change (to try
     finish-round changes quickly); resume: also continue the finish phase from its last checkpoint (after a
-    stopped or crashed run, or to try a change in the finish code without redoing its finished rounds)."""
+    stopped or crashed run, or to try a change in the finish code without redoing its finished rounds); no_tidy:
+    skip the tidy-up at the end (stubs removed, straighter tracks, 45 degree corners; finish.tidy false)."""
     path, _, out = _load_config(config)
     args = ['run', path]
     if stages:
@@ -344,6 +345,8 @@ def run(config: str, stages: list[str] | None = None, redo: bool = False, no_fin
         args.append('--redo')
     if no_finish:
         args.append('--no-finish')
+    if no_tidy:
+        args.append('--no-tidy')
     if reuse_stages:
         args.append('--reuse-stages')
     if resume:
@@ -682,11 +685,12 @@ def straighten(board: str, out: str, nets: str | None = None, locked: bool = Fal
                config: str | None = None) -> dict:
     """Write out: board with fewer, straighter tracks. Per net and layer, a run of track between fixed points (pads,
     vias, branches) becomes the fewest 0/45/90 degree pieces that keep the clearances (net classes, holes, board
-    edge, rule areas; inside a neck-down region only within it) and are no longer. Pads and vias never move.
-    Differential pairs, nets of an impedance rule and finish.straighten.exclude are left alone; locked tracks only
+    edge, rule areas; inside a neck-down region only within it) and are no longer; then its 90 degree corners get
+    a 45 degree chamfer where the clearances allow (finish.straighten.chamfer). Pads and vias never move.
+    Differential pairs, nets of an impedance rule or an RF net class and finish.straighten.exclude are left alone; locked tracks only
     with locked (the router locks its bus stages' tracks). With check_drc, KiCad's DRC (zones refilled) checks the
     result and puts back every net that got less connected or gained a violation. nets: a regex. Returns segments,
-    vias and length before and after, the nets changed, kept back and left alone."""
+    vias, length and 90 degree corners before and after, corners chamfered, the nets changed, kept back and left alone."""
     from . import boardedit as E
     b, o = _out(board, out)
     r = _edit(E.straighten, b, o, nets=nets, locked=locked, check_drc=check_drc, config=config)

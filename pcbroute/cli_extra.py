@@ -93,6 +93,7 @@ def add_edit_parsers(sub):
     common(s)
     s.add_argument('--dry-run', action='store_true', help='list what would change, write nothing')
     s.add_argument('--no-drc', action='store_true', help='keep the result without comparing KiCad\'s DRC before and after')
+    s.add_argument('--locked', action='store_true', help='tidy locked tracks too (left alone by default)')
     s = sub.add_parser('silk', help='write a copy of the board with its reference texts moved, shrunk or hidden so the fab '
                        'prints them (off the edge, over pads, over other silkscreen), and labels shown on user-facing parts')
     common(s)
@@ -269,9 +270,11 @@ def _print_edit(cmd, r, as_json):
         b, f = r['before'], r['after']
         print('%-22s %10s %10s' % ('', 'before', 'after'))
         for k, lab in (('segments', 'segments'), ('vias', 'vias'), ('length_mm', 'length (mm)'),
-                       ('shorter_than_0.1mm', 'shorter than 0.1 mm'), ('off_angle', 'not 0/45/90 degrees')):
+                       ('shorter_than_0.1mm', 'shorter than 0.1 mm'), ('off_angle', 'not 0/45/90 degrees'),
+                       ('corners_90', '90 degree corners')):
             print('%-22s %10s %10s' % (lab, b[k], f[k]))
-        print('%d nets straightened, %d left alone (%s)' % (r['nets_changed'], len(r['excluded']), ', '.join(
+        print('%d nets straightened, %d corners chamfered' % (r['nets_changed'], r.get('chamfered', 0)))
+        print('left alone: %d nets (%s)' % (len(r['excluded']), ', '.join(
             sorted({v for v in r['excluded'].values()})) or 'none'))
         if r['kept_back']:
             print('put back after DRC: ' + ', '.join(sorted(n.split('/')[-1] for n in r['kept_back'])))
@@ -345,7 +348,7 @@ def dispatch_edit(a):
             else:
                 r = E.fence(a.board, None if a.dry_run else a.out, cfg=cfg)
         elif a.cmd == 'stubs':
-            r = E.stubs(a.board, None if a.dry_run else a.out, cfg=cfg, check_drc=not a.no_drc)
+            r = E.stubs(a.board, None if a.dry_run else a.out, cfg=cfg, check_drc=not a.no_drc, locked=a.locked)
         elif a.cmd == 'drc-gate':
             r = E.drc_gate(a.board, cfg=cfg)
         elif a.cmd == 'dfm':

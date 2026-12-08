@@ -98,6 +98,7 @@ What a dense board (BGAs on 6 or more layers, RF next to digital) usually needs 
     a trial with rips only when KiCad's count of real (not zone-to-zone) unconnected items drops; "(not kept)"
     means the board went back to how it was before the trial.
 - `--no-finish` stops after the stages: quick to see whether a bus closes before spending time on finish rounds.
+- `--no-tidy` skips the tidy-up at the end (stubs, straighter tracks, 45 degree corners): to compare the raw routes.
 - After hand edits in KiCad, `pcb-router diagnose route.json board.kicad_pcb` (MCP: `diagnose`) explains what is
   left on that board without routing it again.
 
@@ -156,7 +157,8 @@ The loop, per round:
      net and layer, a run between pads, vias and branches becomes the fewest 0/45/90 degree pieces that keep the
      clearances and are no longer; pads and vias stay. KiCad's DRC puts back every net that gets less connected or
      gains a violation. `--locked` includes locked tracks (the router locks its bus stages' tracks); differential
-     pairs and `impedance` nets always stay as routed. In a run, `finish.straighten` does it after the cleanup;
+     pairs, `impedance` nets and RF net classes always stay as routed; 90 degree corners get a 45 degree chamfer
+     where the clearances allow. A run does it by default after the cleanup (`finish.tidy`, `--no-tidy` to skip);
    - `swap-pin <board> <out> <ref> <net> <pin> [--exchange]`: a net moved to an unused pin of the same FPGA bank
      (or two pads' nets exchanged), the copper on both ripped. It prints both pins' functions and warns when they
      look like different banks. **Tell the user**: the schematic, the pin constraints and the gateware must follow

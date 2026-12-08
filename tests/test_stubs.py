@@ -76,3 +76,14 @@ def test_short_piece_wholly_on_a_pad_goes():
     f['tracks'] = [seg('A', (2, 2), (6, 2), id='run'), seg('A', (1.85, 2.1), (2.0, 2.15), w=0.1, id='crumb')]
     r = stubs.plan(f)
     assert r['remove'] == ['crumb'] and r['short'][0]['why'] == 'short'
+
+
+def test_locked_stubs_stay_unless_asked():
+    f = c13_board()
+    for t in f['tracks']:
+        if t['id'] == 'stub-left':
+            t['locked'] = True
+    r = stubs.plan(f)
+    assert 'stub-left' not in r['remove'] and {'stub-up-1', 'stub-up-2'} <= set(r['remove'])
+    assert 'stub-left' in stubs.plan(f, locked=True)['remove']
+    assert 'stub-left' in stubs.plan(f, locked=lambda t: t['id'] == 'stub-left')['remove']
