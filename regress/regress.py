@@ -172,7 +172,55 @@ def original(case):
     src = case['source']
     pcb = os.path.join(d, os.path.basename(_expand(src["local"]) if "local" in src else src["path"]))
     pro = os.path.splitext(pcb)[0] + '.kicad_pro'
+    if re.match(r'\s*\(kicad_pcb\s+\(version\s+[1-9]\)', open(pcb, encoding='utf-8').read(200)):
+        return legacy(pcb, pro if os.path.exists(pro) else None)
     return pcb, (pro if os.path.exists(pro) else None)
+
+
+NUMERIC_NET = re.compile(r'\((net \d+|add_net) (-?\d+(?:\.\d+)?)\)')
+
+
+def legacy(pcb, pro):
+    """a KiCad 4/5 board (format version < 6) as KiCad 10 loads it, in <cache>/legacy/: net names that are plain
+    numbers quoted (KiCad 10 refuses them), and, without a .kicad_pro, one made from the board's own net classes
+    (KiCad 4/5 kept them in the board). The fetched files stay as they are, so their sha256 still holds."""
+    d = os.path.join(os.path.dirname(pcb), 'legacy')
+    os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, os.path.basename(pcb))
+    text = open(pcb, encoding='utf-8').read()
+    open(out, 'w', encoding='utf-8').write(NUMERIC_NET.sub(lambda m: '(%s "%s")' % (m.group(1), m.group(2)), text))
+    opro = os.path.splitext(out)[0] + '.kicad_pro'
+    if pro:
+        shutil.copy(pro, opro)
+    else:
+        json.dump(legacy_project(text), open(opro, 'w'), indent=1)
+    return out, opro
+
+
+def legacy_project(text):
+    """a minimal .kicad_pro from a KiCad 4/5 board's (net_class ...) blocks: the classes with their clearance and
+    widths, and one exact-name pattern per net of a class other than Default"""
+    classes = []; patterns = []
+    for m in re.finditer(r'\(net_class\s+("[^"]*"|\S+)\s+"[^"]*"(.*?)\n\s*\)', text, re.S):
+        name = m.group(1).strip('"'); body = m.group(2)
+
+        def num(k, default):
+            v = re.search(r'\(%s\s+([\d.]+)\)' % k, body)
+            return float(v.group(1)) if v else default
+        classes.append({'name': name, 'clearance': num('clearance', 0.2), 'track_width': num('trace_width', 0.25),
+                        'via_diameter': num('via_dia', 0.8), 'via_drill': num('via_drill', 0.4),
+                        'microvia_diameter': num('uvia_dia', 0.3), 'microvia_drill': num('uvia_drill', 0.1),
+                        'diff_pair_width': num('diff_pair_width', 0.2), 'diff_pair_gap': num('diff_pair_gap', 0.25)})
+        if name != 'Default':
+            for n in re.findall(r'\(add_net\s+("(?:[^"\\]|\\.)*"|[^\s()]+)\)', body):
+                n = n[1:-1] if n.startswith('"') else n
+                if not set(n) & set('*?['):
+                    patterns.append({'pattern': n, 'netclass': name})
+    if not any(c['name'] == 'Default' for c in classes):
+        classes.insert(0, {'name': 'Default', 'clearance': 0.2, 'track_width': 0.25, 'via_diameter': 0.8, 'via_drill': 0.4})
+    return {'meta': {'filename': 'board.kicad_pro', 'version': 3},
+            'net_settings': {'classes': classes, 'netclass_patterns': patterns, 'meta': {'version': 4}},
+            'board': {'design_settings': {'rules': {}}}}
 
 
 # ------------------------------------------------------------------------------------------------ strip

@@ -1,6 +1,7 @@
 {
  "about": "OLIMEX ESP32-PoE rev M2: ESP32, LAN8710 RMII PHY, magnetics, PoE supply; 4 layers, 120 nets, Ethernet pairs",
- "tier": "full",
+ "tier": "large",
+ "timeout_s": 14400,
  "source": {
   "git": "https://github.com/OLIMEX/ESP32-POE",
   "commit": "deb38a377d50eadb04ddc7118a17a5ae58b1ee53",

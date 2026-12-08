@@ -9,16 +9,16 @@ the old KiCad file formats (KiCad 10 reads them). See [README.md](README.md#addi
 | case | board | why |
 |---|---|---|
 | `rp2040-min` | Sleepdealr/RP2040-designguide, MIT | small 2-layer MCU, USB FS pair |
-| `tinyfpga-bx` | tinyfpga/TinyFPGA-BX, CERN-OHL-1.2 | iCE40 0.4 mm BGA-81, 4 layers, K4 format |
 | `dual-analog-in` | Tinkerforge industrial-dual-analog-in-v2-bricklet, CERN-OHL-1.1 | AGND / DGND split, isolated ADC |
 | `esp32-poe` | OLIMEX/ESP32-POE rev M2, Apache-2.0 | 4 layers, Ethernet PHY and pairs, PoE |
 | `catsniffer` | ElectronicCats/CatSniffer, CERN-OHL-1.2 | RF: CC1352P + SX1262, SMA |
-| `vesc4` | vedderb/bldc-hardware BLDC_4, CC-BY-SA-4.0 | wide power traces, K4 format |
+| `vesc4` | vedderb/bldc-hardware BLDC_4, CC-BY-SA-4.0 | wide power traces, K4 format (project made from its net classes) |
 
 ## Next candidates
 
 | board | file @ commit | format, Cu, nets, seg | licence | for |
 |---|---|---|---|---|
+| tinyfpga/TinyFPGA-BX | board/TinyFPGA-BX.kicad_pcb @ 27c97a36958cb65ee7529a5410650d07b9a1a3d2 | K4, 4 | CERN-OHL-1.2 | iCE40 0.4 mm BGA-81. Tried: `kicad-cli pcb drc --refill-zones` (KiCad 10.0.8) hangs on it, also after `pcb upgrade`; without the refill it loads |
 | GlasgowEmbedded/glasgow revC3 | hardware/boards/glasgow/revC3/glasgow.kicad_pcb @ f18dfa285658c4acc26cb5654ca1e2015a45a857 | K7, 4, 252, 4715 | 0BSD OR Apache-2.0 (docs/manual/src/license.rst) | USB HS + iCE40 BGA-121 at 0.8 mm: modern-format FPGA case |
 | GreatScottGadgets/hackrf, HackRF One | hardware/hackrf-one/hackrf-one.kicad_pcb @ 6166455ade2685559d2472e8ec8e178f5279bd14 | K6, 4, 380, 3817 | CERN-OHL-P-2.0 (hardware/hackrf-one/LICENSE) | RF transceiver + ADC/DAC; a `large` case |
 | GreatScottGadgets/hackrf, LNA915 | hardware/LNA915/LNA915.kicad_pcb @ same | K5, 4, 18, 124 | GPL-2.0 (repo) | tiny RF smoke test |

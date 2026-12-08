@@ -8,8 +8,8 @@ with a stored baseline, so a change that makes routing worse shows up before it 
 It runs by hand on a Mac with KiCad 10. A manual GitHub workflow runs the small `quick` tier.
 
 ```
-make regress                     # every case but the large ones (minutes), compared with baseline.json
-make regress-quick               # the quick tier only
+make regress                     # every case but the large ones (one to two hours), compared with baseline.json
+make regress-quick               # the quick tier only (about ten minutes)
 make regress ONLY=rp2040-min     # one case (comma-separated for more)
 make regress TIER=large          # the large boards too (an hour or more)
 make regress-update              # route and accept the result as the new baseline
@@ -87,9 +87,13 @@ the case.
   areas stay), `none`. Teardrop zones always go.
 - `route`: the route.json keys on top of `{"board", "project", "out", "cache": false}`. Keep it close to what a
   user would write; a case that needs heavy tuning tells us something.
-- `tier`: `quick` (a minute or two; the GitHub workflow runs these), `full` (the default run), `large` (only with
-  `--tier large` or `--only`).
+- `tier`: `quick` (about ten minutes; the GitHub workflow runs these), `full` (the default run; up to about 45
+  minutes a board on a 14-core Mac), `large` (hours; only with `--tier large` or `--only`).
 - `reference: false` skips the original-routing column; `timeout_s` (default 7200).
+
+KiCad 4/5 boards (format version below 6) load as they are: the runner quotes net names that are plain numbers
+(KiCad 10 refuses them) and, when the repo has no `.kicad_pro`, writes one from the board's own net classes. It
+works on a copy in the cache (`legacy/`), so the fetched file still matches its sha256.
 
 ### Adding a board
 
