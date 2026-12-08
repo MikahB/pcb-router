@@ -1,0 +1,666 @@
+{
+ "cases": {
+  "catsniffer": {
+   "input": {
+    "drc_errors": 73,
+    "drc_warnings": 109,
+    "errors": {
+     "annular_width": 6,
+     "clearance": 1,
+     "drill_out_of_range": 24,
+     "footprint_type_mismatch": 5,
+     "hole_clearance": 4,
+     "padstack": 6,
+     "shorting_items": 1,
+     "solder_mask_bridge": 2,
+     "starved_thermal": 23,
+     "zones_intersect": 1
+    },
+    "length_by_layer": {},
+    "length_mm": 0,
+    "tracks": 0,
+    "unconnected": 180,
+    "vias": 0,
+    "warnings": {
+     "isolated_copper": 3,
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 1,
+     "silk_overlap": 14,
+     "text_height": 88,
+     "text_thickness": 1
+    }
+   },
+   "original": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 20,
+      "review": 9
+     },
+     "by_level": {
+      "error": 7,
+      "warning": 22
+     },
+     "by_rule": {
+      "assembly": 6,
+      "courtyard": 20,
+      "via_in_pad": 1,
+      "via_pad": 2
+     },
+     "errors": 7,
+     "total": 29
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 20,
+    "drc_errors": 64,
+    "drc_warnings": 112,
+    "errors": {
+     "annular_width": 6,
+     "clearance": 12,
+     "drill_out_of_range": 24,
+     "footprint_type_mismatch": 5,
+     "hole_clearance": 4,
+     "padstack": 6,
+     "shorting_items": 1,
+     "solder_mask_bridge": 2,
+     "starved_thermal": 3,
+     "zones_intersect": 1
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 7,
+      "review": 267
+     },
+     "by_level": {
+      "error": 11,
+      "warning": 263
+     },
+     "by_rule": {
+      "assembly": 6,
+      "courtyard": 20,
+      "diff_pairs": 14,
+      "geometry": 4,
+      "silk": 163,
+      "slivers": 9,
+      "via_in_pad": 1,
+      "via_pad": 2,
+      "widths": 55
+     },
+     "errors": 11,
+     "total": 274
+    },
+    "layout_errors": 11,
+    "length_by_layer": {
+     "B.Cu": 790.5,
+     "F.Cu": 1038.6,
+     "In1.Cu": 46.5,
+     "In2.Cu": 49.4
+    },
+    "length_mm": 1925.1,
+    "tracks": 1493,
+    "unconnected": 0,
+    "vias": 193,
+    "warnings": {
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 1,
+     "silk_overlap": 14,
+     "text_height": 88,
+     "text_thickness": 1,
+     "track_dangling": 3,
+     "via_dangling": 3
+    }
+   },
+   "ours": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 19,
+      "review": 7
+     },
+     "by_level": {
+      "error": 7,
+      "warning": 19
+     },
+     "by_rule": {
+      "assembly": 6,
+      "courtyard": 20
+     },
+     "errors": 7,
+     "total": 26
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 19,
+    "drc_errors": 66,
+    "drc_warnings": 106,
+    "errors": {
+     "annular_width": 6,
+     "clearance": 1,
+     "drill_out_of_range": 24,
+     "footprint_type_mismatch": 5,
+     "hole_clearance": 4,
+     "padstack": 6,
+     "shorting_items": 1,
+     "solder_mask_bridge": 2,
+     "starved_thermal": 16,
+     "zones_intersect": 1
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 6,
+      "review": 243
+     },
+     "by_level": {
+      "error": 15,
+      "warning": 234
+     },
+     "by_rule": {
+      "assembly": 6,
+      "courtyard": 20,
+      "diff_pairs": 28,
+      "geometry": 3,
+      "silk": 163,
+      "slivers": 16,
+      "widths": 13
+     },
+     "errors": 15,
+     "total": 249
+    },
+    "layout_errors": 15,
+    "length_by_layer": {
+     "B.Cu": 642.2,
+     "F.Cu": 654.5
+    },
+    "length_mm": 1296.7,
+    "runtime_s": 2874.9,
+    "tracks": 2046,
+    "unconnected": 19,
+    "vias": 184,
+    "warnings": {
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 1,
+     "silk_overlap": 14,
+     "text_height": 88,
+     "text_thickness": 1
+    }
+   },
+   "versions": {
+    "branch": "claude/competent-chatterjee-df0874",
+    "cpus": 14,
+    "date": "2026-12-08T09:20:32",
+    "git": "7c8ba5a0fcb9 dirty",
+    "jobs": 4,
+    "kicad": "10.0.8",
+    "pcb_router": "0.1.0a1 (search kernels: numba)",
+    "platform": "Darwin 27.0.0 arm64",
+    "python": "3.14.4"
+   }
+  },
+  "dual-analog-in": {
+   "input": {
+    "drc_errors": 91,
+    "drc_warnings": 12,
+    "errors": {
+     "copper_edge_clearance": 2,
+     "footprint_type_mismatch": 8,
+     "solder_mask_bridge": 81
+    },
+    "length_by_layer": {},
+    "length_mm": 0,
+    "tracks": 0,
+    "unconnected": 148,
+    "vias": 0,
+    "warnings": {
+     "isolated_copper": 1,
+     "silk_over_copper": 8,
+     "text_height": 3
+    }
+   },
+   "original": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 83,
+      "review": 49
+     },
+     "by_level": {
+      "error": 49,
+      "warning": 83
+     },
+     "by_rule": {
+      "assembly": 2,
+      "courtyard": 130
+     },
+     "errors": 49,
+     "total": 132
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 83,
+    "drc_errors": 91,
+    "drc_warnings": 11,
+    "errors": {
+     "copper_edge_clearance": 2,
+     "footprint_type_mismatch": 8,
+     "solder_mask_bridge": 81
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 2,
+      "review": 189
+     },
+     "by_level": {
+      "error": 49,
+      "warning": 142
+     },
+     "by_rule": {
+      "assembly": 2,
+      "courtyard": 130,
+      "geometry": 1,
+      "silk": 4,
+      "widths": 54
+     },
+     "errors": 49,
+     "total": 191
+    },
+    "layout_errors": 49,
+    "length_by_layer": {
+     "B.Cu": 271.8,
+     "F.Cu": 530.9
+    },
+    "length_mm": 802.6,
+    "tracks": 586,
+    "unconnected": 0,
+    "vias": 85,
+    "warnings": {
+     "silk_over_copper": 8,
+     "text_height": 3
+    }
+   },
+   "ours": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 85,
+      "review": 49
+     },
+     "by_level": {
+      "error": 49,
+      "warning": 85
+     },
+     "by_rule": {
+      "assembly": 2,
+      "courtyard": 130,
+      "via_in_pad": 2
+     },
+     "errors": 49,
+     "total": 134
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 85,
+    "drc_errors": 98,
+    "drc_warnings": 11,
+    "errors": {
+     "copper_edge_clearance": 2,
+     "footprint_type_mismatch": 8,
+     "hole_clearance": 7,
+     "solder_mask_bridge": 81
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 4,
+      "review": 135
+     },
+     "by_level": {
+      "error": 49,
+      "warning": 90
+     },
+     "by_rule": {
+      "assembly": 2,
+      "courtyard": 130,
+      "geometry": 1,
+      "silk": 4,
+      "via_in_pad": 2
+     },
+     "errors": 49,
+     "total": 139
+    },
+    "layout_errors": 49,
+    "length_by_layer": {
+     "B.Cu": 249.4,
+     "F.Cu": 427.9
+    },
+    "length_mm": 677.3,
+    "runtime_s": 654.5,
+    "tracks": 599,
+    "unconnected": 6,
+    "vias": 77,
+    "warnings": {
+     "silk_over_copper": 8,
+     "text_height": 3
+    }
+   },
+   "versions": {
+    "branch": "claude/competent-chatterjee-df0874",
+    "cpus": 14,
+    "date": "2026-12-08T09:20:32",
+    "git": "7c8ba5a0fcb9 dirty",
+    "jobs": 4,
+    "kicad": "10.0.8",
+    "pcb_router": "0.1.0a1 (search kernels: numba)",
+    "platform": "Darwin 27.0.0 arm64",
+    "python": "3.14.4"
+   }
+  },
+  "rp2040-min": {
+   "input": {
+    "drc_errors": 13,
+    "drc_warnings": 20,
+    "errors": {
+     "footprint_type_mismatch": 2,
+     "starved_thermal": 11
+    },
+    "length_by_layer": {},
+    "length_mm": 0,
+    "tracks": 0,
+    "unconnected": 86,
+    "vias": 0,
+    "warnings": {
+     "isolated_copper": 1,
+     "nonmirrored_text_on_back_layer": 1,
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 12,
+     "silk_overlap": 4
+    }
+   },
+   "original": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 1
+     },
+     "by_level": {
+      "warning": 1
+     },
+     "by_rule": {
+      "assembly": 1
+     },
+     "errors": 0,
+     "total": 1
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 1,
+    "drc_errors": 6,
+    "drc_warnings": 19,
+    "errors": {
+     "footprint_type_mismatch": 2,
+     "starved_thermal": 4
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 1,
+      "review": 47
+     },
+     "by_level": {
+      "error": 1,
+      "warning": 47
+     },
+     "by_rule": {
+      "assembly": 1,
+      "diff_pairs": 7,
+      "geometry": 1,
+      "silk": 28,
+      "slivers": 2,
+      "widths": 9
+     },
+     "errors": 1,
+     "total": 48
+    },
+    "layout_errors": 1,
+    "length_by_layer": {
+     "B.Cu": 1767.1,
+     "F.Cu": 47.5
+    },
+    "length_mm": 1814.6,
+    "tracks": 433,
+    "unconnected": 0,
+    "vias": 32,
+    "warnings": {
+     "nonmirrored_text_on_back_layer": 1,
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 12,
+     "silk_overlap": 4
+    }
+   },
+   "ours": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 1
+     },
+     "by_level": {
+      "warning": 1
+     },
+     "by_rule": {
+      "assembly": 1
+     },
+     "errors": 0,
+     "total": 1
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 1,
+    "drc_errors": 9,
+    "drc_warnings": 20,
+    "errors": {
+     "footprint_type_mismatch": 2,
+     "starved_thermal": 7
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 1,
+      "review": 43
+     },
+     "by_level": {
+      "error": 1,
+      "warning": 43
+     },
+     "by_rule": {
+      "assembly": 1,
+      "diff_pairs": 6,
+      "geometry": 2,
+      "silk": 28,
+      "slivers": 1,
+      "widths": 6
+     },
+     "errors": 1,
+     "total": 44
+    },
+    "layout_errors": 1,
+    "length_by_layer": {
+     "B.Cu": 122.6,
+     "F.Cu": 63.7
+    },
+    "length_mm": 186.3,
+    "runtime_s": 1962.6,
+    "tracks": 138,
+    "unconnected": 53,
+    "vias": 25,
+    "warnings": {
+     "isolated_copper": 1,
+     "nonmirrored_text_on_back_layer": 1,
+     "silk_edge_clearance": 2,
+     "silk_over_copper": 12,
+     "silk_overlap": 4
+    }
+   },
+   "versions": {
+    "branch": "claude/competent-chatterjee-df0874",
+    "cpus": 14,
+    "date": "2026-12-08T09:20:32",
+    "git": "7c8ba5a0fcb9 dirty",
+    "jobs": 4,
+    "kicad": "10.0.8",
+    "pcb_router": "0.1.0a1 (search kernels: numba)",
+    "platform": "Darwin 27.0.0 arm64",
+    "python": "3.14.4"
+   }
+  },
+  "vesc4": {
+   "input": {
+    "drc_errors": 3,
+    "drc_warnings": 405,
+    "errors": {
+     "copper_edge_clearance": 2,
+     "starved_thermal": 1
+    },
+    "length_by_layer": {},
+    "length_mm": 0,
+    "tracks": 0,
+    "unconnected": 206,
+    "vias": 0,
+    "warnings": {
+     "isolated_copper": 8,
+     "silk_edge_clearance": 9,
+     "silk_over_copper": 166,
+     "silk_overlap": 90,
+     "text_height": 132
+    }
+   },
+   "original": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 175,
+      "review": 15
+     },
+     "by_level": {
+      "error": 15,
+      "warning": 175
+     },
+     "by_rule": {
+      "assembly": 37,
+      "courtyard": 141,
+      "via_in_pad": 12
+     },
+     "errors": 15,
+     "total": 190
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 175,
+    "drc_errors": 29,
+    "drc_warnings": 398,
+    "errors": {
+     "copper_edge_clearance": 29
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 49,
+      "review": 522
+     },
+     "by_level": {
+      "error": 25,
+      "warning": 546
+     },
+     "by_rule": {
+      "assembly": 37,
+      "courtyard": 141,
+      "geometry": 4,
+      "silk": 275,
+      "slivers": 6,
+      "via_in_pad": 12,
+      "widths": 96
+     },
+     "errors": 25,
+     "total": 571
+    },
+    "layout_errors": 25,
+    "length_by_layer": {
+     "B.Cu": 646.2,
+     "F.Cu": 1043.6,
+     "GND": 714.1,
+     "GND2": 332.5
+    },
+    "length_mm": 2736.4,
+    "tracks": 1671,
+    "unconnected": 0,
+    "vias": 187,
+    "warnings": {
+     "silk_edge_clearance": 9,
+     "silk_over_copper": 166,
+     "silk_overlap": 90,
+     "text_height": 132,
+     "via_dangling": 1
+    }
+   },
+   "ours": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 166,
+      "review": 15
+     },
+     "by_level": {
+      "error": 16,
+      "warning": 165
+     },
+     "by_rule": {
+      "assembly": 37,
+      "courtyard": 141,
+      "pad_gap": 1,
+      "via_in_pad": 2
+     },
+     "errors": 16,
+     "total": 181
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 166,
+    "drc_errors": 10,
+    "drc_warnings": 399,
+    "errors": {
+     "clearance": 2,
+     "copper_edge_clearance": 2,
+     "starved_thermal": 6
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 40,
+      "review": 434
+     },
+     "by_level": {
+      "error": 26,
+      "warning": 448
+     },
+     "by_rule": {
+      "assembly": 37,
+      "courtyard": 141,
+      "geometry": 3,
+      "pad_gap": 1,
+      "silk": 275,
+      "slivers": 15,
+      "via_in_pad": 2
+     },
+     "errors": 26,
+     "total": 474
+    },
+    "layout_errors": 26,
+    "length_by_layer": {
+     "B.Cu": 794.8,
+     "F.Cu": 775.7
+    },
+    "length_mm": 1570.5,
+    "runtime_s": 6250.1,
+    "tracks": 3240,
+    "unconnected": 66,
+    "vias": 155,
+    "warnings": {
+     "isolated_copper": 2,
+     "silk_edge_clearance": 9,
+     "silk_over_copper": 166,
+     "silk_overlap": 90,
+     "text_height": 132
+    }
+   },
+   "versions": {
+    "branch": "claude/competent-chatterjee-df0874",
+    "cpus": 14,
+    "date": "2026-12-08T09:20:32",
+    "git": "7c8ba5a0fcb9 dirty",
+    "jobs": 4,
+    "kicad": "10.0.8",
+    "pcb_router": "0.1.0a1 (search kernels: numba)",
+    "platform": "Darwin 27.0.0 arm64",
+    "python": "3.14.4"
+   }
+  }
+ }
+}

@@ -1,0 +1,18 @@
+{
+ "about": "Electronic Cats CatSniffer: CC1352P + SX1262 transceivers, two edge SMA connectors; 4 layers, 119 nets, RF",
+ "tier": "full",
+ "source": {
+  "git": "https://github.com/ElectronicCats/CatSniffer",
+  "commit": "f7af615e3b0ca536b1702b3f2f26acada651d687",
+  "path": "hardware/CatSniffer.kicad_pcb",
+  "license": "CERN-OHL-1.2",
+  "license_url": "https://github.com/ElectronicCats/CatSniffer/blob/f7af615e3b0ca536b1702b3f2f26acada651d687/LICENSE.md",
+  "sha256": "76229a480ef3f0ced49884ead0768c411bf4c629f5851d3744fe800c677f50fb"
+ },
+ "route": {
+  "finish": {
+   "rounds": 3,
+   "pairs": "auto"
+  }
+ }
+}

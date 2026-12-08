@@ -1,0 +1,56 @@
+name: regress
+# Routes the quick subset of the real-board regression suite (regress/README.md) with KiCad 10 and compares it
+# with regress/cases/baseline-ci.json. Manual only (Actions tab or `gh workflow run regress.yml`): the full suite and
+# the large boards run locally (`make regress`). Run times are not compared here (a shared runner is not the Mac
+# the timings come from). The first run, or one after an intended change, sets update_baseline and commits the
+# baseline-ci.json from the uploaded artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma-separated case names (default: the quick tier)"
+        type: string
+        default: ""
+      update_baseline:
+        description: "Write the result as regress/cases/baseline-ci.json (in the artifact; commit it yourself)"
+        type: boolean
+        default: false
+jobs:
+  regress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: kicad/kicad:10.0
+      options: --user root
+    env:
+      KICAD_PYTHON: /usr/bin/python3
+      KICAD_CLI: /usr/bin/kicad-cli
+      HOME: /root
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update -qq && apt-get install -y -qq python3-venv python3-pip git >/dev/null
+          python3 -m venv --system-site-packages /opt/venv
+          /opt/venv/bin/pip install -q -e '.'
+      - name: route and compare
+        env:
+          ONLY: ${{ inputs.only }}
+          UPDATE: ${{ inputs.update_baseline }}
+        run: |
+          args="--baseline baseline-ci.json --ignore runtime_s --jobs 4"
+          if [ -n "$ONLY" ]; then args="$args --only $ONLY"; else args="$args --tier quick"; fi
+          if [ "$UPDATE" = "true" ]; then args="$args --update-baseline"; fi
+          /opt/venv/bin/python regress/regress.py run $args
+      - if: always()
+        run: cat regress/work/results.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regress-results
+          path: |
+            regress/work/results.md
+            regress/work/results.json
+            regress/cases/baseline-ci.json
+            regress/work/*/run.log
+            regress/work/*/route-out/report.md
+          if-no-files-found: ignore
