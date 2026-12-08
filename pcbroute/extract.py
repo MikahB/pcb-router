@@ -48,7 +48,17 @@ for f in b.Footprints():
             for L in cu:
                 o['shapes'][L].append({'k': 'circ', 'x': p.GetPosition().x / M, 'y': p.GetPosition().y / M,
                                        'r': p.GetDrillSizeX() / M / 2, 'net': p.GetNetname(), 'ref': 'hole', 'id': pid})
-for t in b.GetTracks():
+def _track_key(t):
+    """a fixed order for tracks and vias: KiCad saves them in an order that changes between runs (the same board,
+    applied twice, gives the same items in a different order), and the router's search breaks ties by input order,
+    so the result depended on it"""
+    via = t.GetClass() == 'PCB_VIA'
+    s, e = t.GetStart(), t.GetEnd()
+    return (0 if via else 1, '' if via else b.GetLayerName(t.GetLayer()), t.GetNetname(),
+            s.x, s.y, e.x, e.y, t.GetWidth(pcbnew.F_Cu) if via else t.GetWidth(), t.GetClass(), t.m_Uuid.AsString())
+
+
+for t in sorted(b.GetTracks(), key=_track_key):
     if t.GetClass() == 'PCB_VIA':
         x, y = t.GetPosition().x / M, t.GetPosition().y / M
         for L in cu:
