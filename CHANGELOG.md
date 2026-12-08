@@ -6,6 +6,8 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- `rip_existing.flagged` with `layout` no longer flags RF nets for a missing ground via fence: a new route can't
+  fix that (`pcb-router fence` adds the vias), and routing a matched RF pair again can leave it worse.
 - Fixed: with `rip_existing.flagged`, a flagged net whose copper may not be ripped (`protect`,
   `protect_classes`, `rip_existing.locked`, or every track locked in KiCad) was routed again by a stage that
   selects the flagged nets, so the board got a second route next to the old one. Such nets now leave the flagged
