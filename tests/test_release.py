@@ -98,7 +98,7 @@ def test_missing_board_is_a_message_not_a_traceback(tmp_path):
 
 
 # words in backticks in troubleshooting.md that are not config keys: reasons, tools, files, CLI flags
-NOT_KEYS = {'congestion', 'copper', 'parts', 'enclosed', 'no pieces', 'get_report', 'pin_map', 'explain_net',
+NOT_KEYS = {'congestion', 'copper', 'parts', 'sealed pad', 'enclosed', 'no pieces', 'get_report', 'pin_map', 'explain_net',
             'write_config', 'run', 'stages', 'reuse_stages', 'resume', 'finish_state.json', 'diagnose', 'assign.json', 'report.md', 'diagnosis/', 'routed.kicad_pcb',
             'pcb-router docs troubleshooting', 'pcb-router docs config', 'pcb-router://docs/troubleshooting',
             'cancel_run', 'pair', 'pcbroute', 'uuid', 'run.log', 'silk_', 'lib_footprint_',

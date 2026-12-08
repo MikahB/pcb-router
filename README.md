@@ -416,9 +416,10 @@ Then:
   balls that sit over another rail's island. This repeats until nothing is unconnected or a round
   makes no progress.
 - **Diagnosis:** every net still unconnected is tried once more on the final board: alone, then
-  without loose copper of other nets, then without small parts. The first step that gets it through
-  names the reason (`congestion`, `copper` with the loose nets in the way, `parts` with the refs in the
-  way, `enclosed`), with a PNG per net in `route-out/diagnosis/`. `pcb-router diagnose` does the same for
+  without the copper this run added for other nets (and loose copper), then without small parts. The
+  first step that gets it through names the reason (`congestion`, `copper` with the nets in the way,
+  `parts` with the refs in the way, `sealed pad` with the pads a track of the net's width can't leave,
+  `enclosed`), with a PNG per net in `route-out/diagnosis/`. `pcb-router diagnose` does the same for
   any routed board.
 - **`report.md`:** per stage the nets, failures, overlaps, vias, length, swaps, moves and rips, per
   round the KiCad DRC counts, and a "Not finished" section with the diagnosis and its pictures. `assign.json` is the pin map your schematic and FPGA constraints

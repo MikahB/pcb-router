@@ -1084,7 +1084,7 @@ def run(cfg, a):
         try:
             extract(c2)
             report['diagnosis'] = diagnose(c2, dict(c2['stages'][0], name='diagnose'), d['unconnected_nets'],
-                                           os.path.join(cfg['out'], 'diagnosis'))
+                                           os.path.join(cfg['out'], 'diagnosis'), input_board_json=cfg['board_json'])
         except Exception as e:          # the diagnosis must never cost the result
             log('diagnosis failed: %r' % e)
     for r in report['rounds']:
@@ -1109,7 +1109,8 @@ def diagnose_cmd(cfg, a):
         print('nothing unconnected' if d else 'DRC failed'); return
     c2 = dict(cfg, board=board, board_json=os.path.join(cfg['out'], 'board_diag.json'), stages=[finish_stage(cfg)], rip=[], moves=[], groups=[])
     extract(c2)
-    res = diagnose(c2, dict(c2['stages'][0], name='diagnose'), d['unconnected_nets'], os.path.join(cfg['out'], 'diagnosis'))
+    res = diagnose(c2, dict(c2['stages'][0], name='diagnose'), d['unconnected_nets'], os.path.join(cfg['out'], 'diagnosis'),
+                   input_board_json=cfg['board_json'])
     json.dump(res, open(os.path.join(cfg['out'], 'diagnosis.json'), 'w'), indent=1)
     for x in res:
         print('%-24s %-10s %s' % (x['net'].split('/')[-1], x['reason'], x['detail']))
