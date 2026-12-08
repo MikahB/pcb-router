@@ -134,7 +134,7 @@ def test_flagged_from_reports():
     em = {'nets': {'V': {'xtalk_over': True, 'aggressor': 'A'}, 'A': {'xtalk_over': False}}}
     assert list(ripup.flagged_em(em)) == ['V']
     lay = {'flags': [{'rule': 'region', 'severity': 'error', 'net': '/X'}, {'rule': 'reference', 'severity': 'warning', 'net': '/Y'},
-                     {'rule': 'courtyard', 'severity': 'error'}]}
+                     {'rule': 'courtyard', 'severity': 'error'}, {'rule': 'fence', 'severity': 'error', 'net': '/RF'}]}
     assert ripup.flagged_layout(lay) == {'/X': 'layout: region'}
     pos = {'x': 1, 'y': 1}
     drc = [{'type': 'clearance', 'items': [{'description': 'Track [/D3] on F.Cu, length 2.1 mm', 'pos': pos},

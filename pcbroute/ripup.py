@@ -131,11 +131,17 @@ def flagged_em(report):
     return out
 
 
+# layout rules a new route can't fix: the fence wants ground vias beside the track (pcb-router fence adds them),
+# not another route
+LAYOUT_NOT_ROUTING = ('fence',)
+
+
 def flagged_layout(report):
-    """{net: why} of a layout-check report (layoutrules.check): error flags that name a net"""
+    """{net: why} of a layout-check report (layoutrules.check): error flags that name a net, but for the rules a
+    new route can't fix (LAYOUT_NOT_ROUTING)"""
     out = {}
     for f in (report or {}).get('flags', []):
-        if f.get('net') and f.get('severity') == 'error':
+        if f.get('net') and f.get('severity') == 'error' and f.get('rule') not in LAYOUT_NOT_ROUTING:
             out.setdefault(f['net'], 'layout: %s' % f.get('rule', ''))
     return out
 
