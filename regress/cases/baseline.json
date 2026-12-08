@@ -145,11 +145,11 @@
     "layout": {
      "by_impact": {
       "assembly risk": 6,
-      "review": 242
+      "review": 243
      },
      "by_level": {
       "error": 15,
-      "warning": 233
+      "warning": 234
      },
      "by_rule": {
       "assembly": 6,
@@ -158,21 +158,21 @@
       "geometry": 3,
       "silk": 163,
       "slivers": 16,
-      "widths": 12
+      "widths": 13
      },
      "errors": 15,
-     "total": 248
+     "total": 249
     },
     "layout_errors": 15,
     "length_by_layer": {
-     "B.Cu": 648.9,
-     "F.Cu": 655.9
+     "B.Cu": 642.2,
+     "F.Cu": 654.5
     },
-    "length_mm": 1304.8,
-    "runtime_s": 2751.4,
-    "tracks": 2774,
-    "unconnected": 20,
-    "vias": 183,
+    "length_mm": 1296.7,
+    "runtime_s": 2874.9,
+    "tracks": 2046,
+    "unconnected": 19,
+    "vias": 184,
     "warnings": {
      "silk_edge_clearance": 2,
      "silk_over_copper": 1,
@@ -184,9 +184,9 @@
    "versions": {
     "branch": "claude/competent-chatterjee-df0874",
     "cpus": 14,
-    "date": "2026-12-07T20:46:08",
-    "git": "d87c8bd9e75f",
-    "jobs": 8,
+    "date": "2026-12-08T09:20:32",
+    "git": "7c8ba5a0fcb9 dirty",
+    "jobs": 4,
     "kicad": "10.0.8",
     "pcb_router": "0.1.0a1 (search kernels: numba)",
     "platform": "Darwin 27.0.0 arm64",
@@ -275,58 +275,60 @@
    "ours": {
     "dfm": {
      "by_impact": {
-      "assembly risk": 83,
+      "assembly risk": 85,
       "review": 49
      },
      "by_level": {
       "error": 49,
-      "warning": 83
-     },
-     "by_rule": {
-      "assembly": 2,
-      "courtyard": 130
-     },
-     "errors": 49,
-     "total": 132
-    },
-    "dfm_blocking": 0,
-    "dfm_risk": 83,
-    "drc_errors": 102,
-    "drc_warnings": 11,
-    "errors": {
-     "copper_edge_clearance": 2,
-     "footprint_type_mismatch": 8,
-     "hole_clearance": 11,
-     "solder_mask_bridge": 81
-    },
-    "layout": {
-     "by_impact": {
-      "assembly risk": 2,
-      "review": 136
-     },
-     "by_level": {
-      "error": 49,
-      "warning": 89
+      "warning": 85
      },
      "by_rule": {
       "assembly": 2,
       "courtyard": 130,
-      "geometry": 2,
-      "silk": 4
+      "via_in_pad": 2
      },
      "errors": 49,
-     "total": 138
+     "total": 134
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 85,
+    "drc_errors": 98,
+    "drc_warnings": 11,
+    "errors": {
+     "copper_edge_clearance": 2,
+     "footprint_type_mismatch": 8,
+     "hole_clearance": 7,
+     "solder_mask_bridge": 81
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 4,
+      "review": 135
+     },
+     "by_level": {
+      "error": 49,
+      "warning": 90
+     },
+     "by_rule": {
+      "assembly": 2,
+      "courtyard": 130,
+      "geometry": 1,
+      "silk": 4,
+      "via_in_pad": 2
+     },
+     "errors": 49,
+     "total": 139
     },
     "layout_errors": 49,
     "length_by_layer": {
-     "B.Cu": 353.7,
-     "F.Cu": 471.9
+     "B.Cu": 249.4,
+     "F.Cu": 427.9
     },
-    "length_mm": 825.6,
-    "runtime_s": 328.7,
-    "tracks": 1325,
-    "unconnected": 3,
-    "vias": 84,
+    "length_mm": 677.3,
+    "runtime_s": 654.5,
+    "tracks": 599,
+    "unconnected": 6,
+    "vias": 77,
     "warnings": {
      "silk_over_copper": 8,
      "text_height": 3
@@ -335,9 +337,9 @@
    "versions": {
     "branch": "claude/competent-chatterjee-df0874",
     "cpus": 14,
-    "date": "2026-12-07T20:46:08",
-    "git": "d87c8bd9e75f",
-    "jobs": 8,
+    "date": "2026-12-08T09:20:32",
+    "git": "7c8ba5a0fcb9 dirty",
+    "jobs": 4,
     "kicad": "10.0.8",
     "pcb_router": "0.1.0a1 (search kernels: numba)",
     "platform": "Darwin 27.0.0 arm64",
@@ -439,40 +441,40 @@
     },
     "dfm_blocking": 0,
     "dfm_risk": 1,
-    "drc_errors": 10,
+    "drc_errors": 9,
     "drc_warnings": 20,
     "errors": {
      "footprint_type_mismatch": 2,
-     "starved_thermal": 8
+     "starved_thermal": 7
     },
     "layout": {
      "by_impact": {
       "assembly risk": 1,
-      "review": 45
+      "review": 43
      },
      "by_level": {
       "error": 1,
-      "warning": 45
+      "warning": 43
      },
      "by_rule": {
       "assembly": 1,
-      "diff_pairs": 8,
+      "diff_pairs": 6,
       "geometry": 2,
       "silk": 28,
       "slivers": 1,
       "widths": 6
      },
      "errors": 1,
-     "total": 46
+     "total": 44
     },
     "layout_errors": 1,
     "length_by_layer": {
-     "B.Cu": 123.5,
-     "F.Cu": 64.5
+     "B.Cu": 122.6,
+     "F.Cu": 63.7
     },
-    "length_mm": 188.0,
-    "runtime_s": 2376.2,
-    "tracks": 198,
+    "length_mm": 186.3,
+    "runtime_s": 1962.6,
+    "tracks": 138,
     "unconnected": 53,
     "vias": 25,
     "warnings": {
@@ -486,9 +488,174 @@
    "versions": {
     "branch": "claude/competent-chatterjee-df0874",
     "cpus": 14,
-    "date": "2026-12-07T20:46:08",
-    "git": "d87c8bd9e75f",
-    "jobs": 8,
+    "date": "2026-12-08T09:20:32",
+    "git": "7c8ba5a0fcb9 dirty",
+    "jobs": 4,
+    "kicad": "10.0.8",
+    "pcb_router": "0.1.0a1 (search kernels: numba)",
+    "platform": "Darwin 27.0.0 arm64",
+    "python": "3.14.4"
+   }
+  },
+  "vesc4": {
+   "input": {
+    "drc_errors": 3,
+    "drc_warnings": 405,
+    "errors": {
+     "copper_edge_clearance": 2,
+     "starved_thermal": 1
+    },
+    "length_by_layer": {},
+    "length_mm": 0,
+    "tracks": 0,
+    "unconnected": 206,
+    "vias": 0,
+    "warnings": {
+     "isolated_copper": 8,
+     "silk_edge_clearance": 9,
+     "silk_over_copper": 166,
+     "silk_overlap": 90,
+     "text_height": 132
+    }
+   },
+   "original": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 175,
+      "review": 15
+     },
+     "by_level": {
+      "error": 15,
+      "warning": 175
+     },
+     "by_rule": {
+      "assembly": 37,
+      "courtyard": 141,
+      "via_in_pad": 12
+     },
+     "errors": 15,
+     "total": 190
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 175,
+    "drc_errors": 29,
+    "drc_warnings": 398,
+    "errors": {
+     "copper_edge_clearance": 29
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 49,
+      "review": 522
+     },
+     "by_level": {
+      "error": 25,
+      "warning": 546
+     },
+     "by_rule": {
+      "assembly": 37,
+      "courtyard": 141,
+      "geometry": 4,
+      "silk": 275,
+      "slivers": 6,
+      "via_in_pad": 12,
+      "widths": 96
+     },
+     "errors": 25,
+     "total": 571
+    },
+    "layout_errors": 25,
+    "length_by_layer": {
+     "B.Cu": 646.2,
+     "F.Cu": 1043.6,
+     "GND": 714.1,
+     "GND2": 332.5
+    },
+    "length_mm": 2736.4,
+    "tracks": 1671,
+    "unconnected": 0,
+    "vias": 187,
+    "warnings": {
+     "silk_edge_clearance": 9,
+     "silk_over_copper": 166,
+     "silk_overlap": 90,
+     "text_height": 132,
+     "via_dangling": 1
+    }
+   },
+   "ours": {
+    "dfm": {
+     "by_impact": {
+      "assembly risk": 166,
+      "review": 15
+     },
+     "by_level": {
+      "error": 16,
+      "warning": 165
+     },
+     "by_rule": {
+      "assembly": 37,
+      "courtyard": 141,
+      "pad_gap": 1,
+      "via_in_pad": 2
+     },
+     "errors": 16,
+     "total": 181
+    },
+    "dfm_blocking": 0,
+    "dfm_risk": 166,
+    "drc_errors": 10,
+    "drc_warnings": 399,
+    "errors": {
+     "clearance": 2,
+     "copper_edge_clearance": 2,
+     "starved_thermal": 6
+    },
+    "layout": {
+     "by_impact": {
+      "assembly risk": 40,
+      "review": 434
+     },
+     "by_level": {
+      "error": 26,
+      "warning": 448
+     },
+     "by_rule": {
+      "assembly": 37,
+      "courtyard": 141,
+      "geometry": 3,
+      "pad_gap": 1,
+      "silk": 275,
+      "slivers": 15,
+      "via_in_pad": 2
+     },
+     "errors": 26,
+     "total": 474
+    },
+    "layout_errors": 26,
+    "length_by_layer": {
+     "B.Cu": 794.8,
+     "F.Cu": 775.7
+    },
+    "length_mm": 1570.5,
+    "runtime_s": 6250.1,
+    "tracks": 3240,
+    "unconnected": 66,
+    "vias": 155,
+    "warnings": {
+     "isolated_copper": 2,
+     "silk_edge_clearance": 9,
+     "silk_over_copper": 166,
+     "silk_overlap": 90,
+     "text_height": 132
+    }
+   },
+   "versions": {
+    "branch": "claude/competent-chatterjee-df0874",
+    "cpus": 14,
+    "date": "2026-12-08T09:20:32",
+    "git": "7c8ba5a0fcb9 dirty",
+    "jobs": 4,
     "kicad": "10.0.8",
     "pcb_router": "0.1.0a1 (search kernels: numba)",
     "platform": "Darwin 27.0.0 arm64",

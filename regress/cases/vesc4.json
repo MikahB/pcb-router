@@ -19,5 +19,6 @@
   "finish": {
    "rounds": 3
   }
- }
+ },
+ "timeout_s": 14400
 }
