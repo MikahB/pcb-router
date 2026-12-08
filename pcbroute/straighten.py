@@ -320,24 +320,35 @@ def plan(board, rules, cfg=None, nets=None, skip_nets=(), locked=False):
 def chamfer(pts, w, ok, cmax=1.0):
     """(points, corners cut): every 90 degree corner inside pts (not at its ends) cut back along both pieces and
     joined by one 45 degree piece, when ok([p, q]) passes for that piece. A cut takes at most cmax and half of
-    each piece (two cuts on one piece never cross), and the new piece is at least w long."""
+    each piece (two cuts on one piece never cross), and the new piece is at least w long. The first and the last
+    piece of the run end at a fixed point (a pad, a via, a branch) that nothing else cuts: when half of it is too
+    short for a cut, the cut may take all of it, so a short jog out of a pad becomes one 45 degree piece."""
     pts = [tuple(p) for p in pts]
     lens = [math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(pts, pts[1:])]
     out = [pts[0]]; cut = 0
+    last = len(lens) - 1
     for k in range(1, len(pts) - 1):
         b = pts[k]
         u, v = _dir(pts[k - 1], b), _dir(b, pts[k + 1])
         if u is None or v is None or abs(u[0] * v[0] + u[1] * v[1]) > 1e-6:
             out.append(b); continue
         leg = min(cmax, lens[k - 1] / 2, lens[k] / 2)
-        while leg * math.sqrt(2) >= w - 1e-9 and leg > 1e-3:
+        whole = False
+        if leg * math.sqrt(2) < w - 1e-9:
+            # too short for a cut of half a piece: a short first or last piece may go whole
+            cap_u = lens[k - 1] if k - 1 == 0 else lens[k - 1] / 2
+            cap_v = lens[k] if k == last else lens[k] / 2
+            full = min(cmax, cap_u, cap_v)
+            if (k - 1 == 0 and full >= lens[0] - 1e-9) or (k == last and full >= lens[last] - 1e-9):
+                leg, whole = full, True
+        while (leg * math.sqrt(2) >= w - 1e-9 or whole) and leg > 1e-3:
             du = (round(u[0] * leg, SNAP), round(u[1] * leg, SNAP))     # offsets rounded, not the points: a cut
             dv = (round(v[0] * leg, SNAP), round(v[1] * leg, SNAP))     # between two diagonals stays exactly straight
             p = _k((b[0] - du[0], b[1] - du[1])); q = _k((b[0] + dv[0], b[1] + dv[1]))
             if octilinear(p, q) and ok([p, q]):
                 out += [p, q]; cut += 1
                 break
-            leg /= 2
+            leg /= 2; whole = False
         else:
             out.append(b)
     out.append(pts[-1])
@@ -349,17 +360,27 @@ def chamfer(pts, w, ok, cmax=1.0):
 
 
 def stats(board):
-    """segments, vias and track length of the board json"""
+    """segments, vias and track length of the board json; 90 degree corners that show (not on a via or a pad of
+    the net)"""
     segs = [dict(s, layer=L) for L, ss in board['shapes'].items() for s in ss if s['k'] == 'seg' and s.get('ref') == 'trk']
     vias = {(round(s['x'], 4), round(s['y'], 4)) for ss in board['shapes'].values() for s in ss if s.get('ref') == 'via'}
     short = sum(1 for s in segs if math.hypot(s['b'][0] - s['a'][0], s['b'][1] - s['a'][1]) < 0.1)
     other = sum(1 for s in segs if not octilinear(s['a'], s['b']))
-    return {'corners_90': corners90(segs), 'segments': len(segs), 'vias': len(vias), 'length_mm': round(sum(plen([s['a'], s['b']]) for s in segs), 1),
+    return {'corners_90': corners90(segs, board), 'segments': len(segs), 'vias': len(vias), 'length_mm': round(sum(plen([s['a'], s['b']]) for s in segs), 1),
             'shorter_than_0.1mm': short, 'off_angle': other}
 
 
-def corners90(segs):
-    """joints where exactly two track segments of one net, layer and width meet at 90 degrees"""
+def corners90(segs, board=None):
+    """joints where exactly two track segments of one net, layer and width meet at 90 degrees; with the board, not
+    the ones on a via or inside a pad of the net (they don't show and hold no acid trap)"""
+    hide = {}
+    if board:
+        for L, ss in board['shapes'].items():
+            for s in ss:
+                if s['k'] == 'poly' and s.get('net'):
+                    hide.setdefault((s['net'], L), []).append(Polygon(s['pts']).buffer(1e-3))
+                elif s['k'] == 'circ' and s.get('ref') == 'via' and s.get('net'):
+                    hide.setdefault((s['net'], L), []).append(Point(s['x'], s['y']).buffer(s['r'] + 1e-6))
     ends = {}
     for s in segs:
         L = (s.get('layer'), round(s.get('r', 0), 4))
@@ -370,5 +391,7 @@ def corners90(segs):
         if len(xs) == 2:
             u, v = _dir(p, xs[0][1]), _dir(p, xs[1][1])
             if u and v and abs(u[0] * v[0] + u[1] * v[1]) < 1e-3:
+                if any(g.contains(Point(p)) for g in hide.get((net, L[0]), ())):
+                    continue
                 n += 1
     return n

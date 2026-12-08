@@ -881,7 +881,7 @@ def fix_courtyards(cfg, base):
             ', '.join(r for p in prs if m['ref'] in p for r in p if r != m['ref'])))
     left = [p for p in prs if not any(m['ref'] in p for m in mv)]
     for p in left:
-        log('courtyards: %s and %s overlap and neither can move clear (locked, already routed, or no room)' % p)
+        log('courtyards: %s and %s overlap and neither can move clear (locked, already routed, or no room)' % tuple(p[:2]))
     cfg['moves'] = list(cfg.get('moves', [])) + mv
     return mv
 
