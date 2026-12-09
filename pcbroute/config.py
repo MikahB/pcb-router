@@ -118,6 +118,22 @@ def apply_fab(cfg):
     return cfg
 
 
+def load_edit_config(path):
+    """route.json for the board queries and edits (viaspot, add-via, ...): paths relative to the config file and
+    the fab section resolved as a run does it, so `via` is the via the stages place (fab.via first). ValueError
+    when fab and the top level disagree"""
+    import json, os
+    with open(path) as f:
+        cfg = json.load(f)
+    base = os.path.dirname(os.path.abspath(path))
+    for k in ('board', 'project'):
+        if isinstance(cfg.get(k), str) and not os.path.isabs(cfg[k]):
+            cfg[k] = os.path.normpath(os.path.join(base, cfg[k]))
+    if 'project' not in cfg and isinstance(cfg.get('board'), str):
+        cfg['project'] = os.path.splitext(cfg['board'])[0] + '.kicad_pro'
+    return apply_fab(cfg)
+
+
 def pin_power_nets(cfg, board):
     """nets on the power and ground pins of FPGAs (pin-name library + the config's "pins")"""
     from . import library

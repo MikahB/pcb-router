@@ -529,11 +529,21 @@ def stage_image(config: str, name: str | None = None):
 # Queries, and edits that write a new board file (never the input, never one KiCad has open), each logged in
 # board-changes.jsonl next to the file written.
 
+def _edit_config(config):
+    """route.json for the edits and queries, read as a run reads it (paths, fab.via): {} without one"""
+    from .config import load_edit_config
+    if not config:
+        return {}
+    path = _path(config, 'config')
+    try:
+        return load_edit_config(path)
+    except ValueError as e:
+        raise ToolError('%s: %s' % (path, e))
+
+
 def _edit(fn, *args, config=None, **kw):
     from . import boardedit as E
-    cfg = None
-    if config:
-        cfg = json.load(open(_path(config, 'config')))
+    cfg = _edit_config(config) or None
     try:
         return fn(*args, cfg=cfg, **kw)
     except E.EditError as e:
@@ -578,7 +588,7 @@ def decap_check(board: str, max_mm: float | None = None, bulk_mm: float | None =
     (an LDO's input and output caps swapped: 'mirror'). Caps at a choke or ferrite are noted, not flagged. Run it
     after any placement change."""
     from . import boardedit as E
-    cfg = json.load(open(_path(config, 'config'))) if config else {}
+    cfg = _edit_config(config)
     d = dict(cfg.get('decap') if isinstance(cfg.get('decap'), dict) else {})
     for k, v in (('max_mm', max_mm), ('bulk_mm', bulk_mm), ('small_uf', small_uf)):
         if v is not None:
@@ -601,7 +611,7 @@ def layout_check(board: str, config: str | None = None, rules: dict | None = Non
     per net (widths), diff pairs not length matched or not coupled (diff_pairs). flags: one per finding, with a
     location. pcb-router docs config, section Layout rules."""
     from . import boardedit as E
-    cfg = json.load(open(_path(config, 'config'))) if config else {}
+    cfg = _edit_config(config)
     if rules:
         cfg['layout_rules'] = dict(cfg.get('layout_rules') or {}, **rules)
     try:

@@ -125,7 +125,7 @@ The loop, per round:
 3. **Look for via spots** near the stuck pad with `pcb-router viaspot <board> <net> x0 y0 x1 y1` (MCP:
    `viaspot`): every point of the box on a 0.05 mm grid, best first, with its margin to the nearest copper on any
    layer beyond the clearance both nets' classes ask for (inside the courtyard of a `neckdown` part, its clearance;
-   `--config route.json` takes the config's rules and via size), the board edge and rule areas that forbid vias.
+   `--config route.json` takes the config's rules and the via its stages place, `fab.via` first; `--via` overrides it), the board edge and rule areas that forbid vias.
    `--pads-only` counts the pads alone: a spot that is free of pads but not of tracks becomes usable once those
    tracks are ripped.
    Before using a spot, or moving a part there, look at what is there with `pcb-router near <board> x0 y0 x1 y1`
