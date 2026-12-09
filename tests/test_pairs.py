@@ -140,15 +140,3 @@ def test_diagnose_names_a_sealed_pad(tmp_path):
     res = diagnose(cfg, dict(st, layers=['F.Cu'], vias='none', pairs=None), ['A'], str(tmp_path / 'diag'), lg=lambda *a: None)
     assert [r['reason'] for r in res] == ['sealed pad'] and res[0]['sealed'] == ['U1.1'], res
     assert 'neckdown' in res[0]['detail'] and 'U1' in res[0]['detail']
-
-
-def test_drc_net_names_take_the_boards_spelling(tmp_path):
-    # the board file escapes '/' in a label name; the DRC report shows it unescaped
-    from pcbroute.drc import board_spelling, item
-    (tmp_path / 'b.kicad_pcb').write_text('(kicad_pcb\n (net 3 "/JTAG{slash}TDI")\n (net 4 "GND")\n)\n')
-    rep = {'unconnected_items': [{'items': [
-        {'description': 'Pad 16 [/JTAG/TDI] of U3 on F.Cu', 'pos': {'x': 1, 'y': 2}},
-        {'description': 'Pad 2 [GND] of C1 on F.Cu', 'pos': {'x': 3, 'y': 4}}]}], 'violations': []}
-    board_spelling(rep, str(tmp_path / 'b.kicad_pcb'))
-    its = [item(i) for i in rep['unconnected_items'][0]['items']]
-    assert [i['net'] for i in its] == ['/JTAG{slash}TDI', 'GND']

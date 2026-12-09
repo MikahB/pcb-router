@@ -80,7 +80,6 @@ def drc(board, project, cli=KICAD_CLI, force=None):
         if not os.path.exists(out):
             return None
         d = json.load(open(out))
-        board_spelling(d, board)
         res = []
         for u in d.get('unconnected_items', []):
             its = [item(i) for i in u['items']]
@@ -91,49 +90,6 @@ def drc(board, project, cli=KICAD_CLI, force=None):
         return {'unconnected': res, 'violations': dict(v), 'items': d.get('violations', [])}
     finally:
         shutil.rmtree(td, ignore_errors=True)
-
-
-# KiCad escapes some characters of a net name in the board file ('/JTAG{slash}TDI', a label "JTAG/TDI" on the
-# root sheet) but its DRC report shows the name unescaped ('/JTAG/TDI'). Every pad, track and zone the router
-# reads has the board's spelling, so a net named the DRC way had no pads: the finish rounds never routed it and
-# diagnose took it for a power net.
-ESCAPES = {'{slash}': '/', '{backslash}': '\\', '{colon}': ':', '{dblquote}': '"', '{quote}': "'", '{lt}': '<',
-           '{gt}': '>', '{bar}': '|', '{brace}': '{', '{space}': ' ', '{tab}': '\t', '{return}': '\n'}
-_NETNAME = re.compile(r'\(net (?:\d+ )?"((?:[^"\\]|\\.)*)"')
-
-
-def unescape(name):
-    for k, v in ESCAPES.items():
-        name = name.replace(k, v)
-    return name
-
-
-def escaped_names(board):
-    """{name as DRC shows it: name in the board file} for the nets of board whose name KiCad escapes"""
-    try:
-        txt = open(board, encoding='utf-8', errors='replace').read()
-    except OSError:
-        return {}
-    out = {}
-    for m in _NETNAME.finditer(txt):
-        n = m.group(1)
-        if '{' in n:
-            out[unescape(n)] = n
-    return out
-
-
-def board_spelling(report, board):
-    """rewrite the net names in the item descriptions of a kicad-cli DRC report (in place) to the board's spelling"""
-    names = escaped_names(board)
-    if not names:
-        return report
-    for u in report.get('unconnected_items', []) + report.get('violations', []):
-        for it in u.get('items', []):
-            d = it.get('description', '')
-            for shown, real in names.items():
-                if '[' + shown + ']' in d:
-                    it['description'] = d = d.replace('[' + shown + ']', '[' + real + ']')
-    return report
 
 
 def _segd(px, py, a, b):

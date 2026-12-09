@@ -12,10 +12,6 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   but the grid needs a small margin and its points are not on the pad's axis, so those nets never left their
   pads (on a regression board, 38 of 52 nets). The check gives the widest track that fits with the clearance
   kept (0.155 mm there), and says when that is below the board's minimum track width.
-- Fixed: a net whose name KiCad escapes in the board file (a label `JTAG/TDI` is saved as `/JTAG{slash}TDI`)
-  was never routed by the finish rounds. KiCad's DRC report shows the name unescaped, so the net had no pads
-  under that name; the diagnosis then called it a power net with no plane. DRC net names now take the board's
-  spelling.
 - The diagnosis tells the run's own copper from a real wall. After the result is written, every track the run
   added has a board id, so the "without loose copper" step kept it and most nets came out `enclosed`. It now
   leaves out the copper the run added (whatever its width), so the verdict is `copper` with the nets in the way.
