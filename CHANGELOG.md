@@ -61,6 +61,8 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   nets they must cross, so one boxes the other in, and the report used to blame that copper ("walled in by copper
   ... another finish round frees it"), which no round does. The detail says to swap P and N at one end, which a
   link with lane polarity inversion (PCIe, USB 3, SATA) allows at the AC caps. Reported by fcarraustewart in #3.
+- `report.md` warns about each differential pair a stage routed as two single nets ("Differential pairs routed as
+  two nets"), with the reason; the skew per pair is in "Layout rules". Before, only the run log said so.
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,

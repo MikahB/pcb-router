@@ -49,3 +49,14 @@ def test_the_example_lane_crosses():
     assert crosses(pads[P], pads[N]) is True
     P, N = mate('PCIE_PER0_P')
     assert crosses(pads[P], pads[N]) is not True
+
+
+def test_report_lists_pairs_routed_as_two_nets():
+    from pcbroute.__main__ import pairs_md
+    rep = {'stages': [{'stage': 'local', 'pairs_failed': [{'pair': ['/USB_DP', '/USB_DM'], 'why': 'no path for the pair'}]},
+                      {'stage': 'finish_1', 'pairs_failed': [{'pair': ['/USB_DP', '/USB_DM'], 'why': 'P and N swap sides between the ends'}]},
+                      {'stage': 'finish_2', 'pairs_failed': []}]}
+    md = '\n'.join(pairs_md(rep))
+    assert '## Differential pairs routed as two nets' in md and 'Warning' in md
+    assert 'USB_DP / USB_DM: P and N swap sides between the ends (finish_1)' in md and 'crossover' in md
+    assert pairs_md({'stages': [{'stage': 'local', 'pairs_failed': []}]}) == []

@@ -15,6 +15,9 @@ Every key named here is described in full in the config reference (`pcb-router d
 - **KiCad DRC of the result**: KiCad's own count of unconnected items (zones refilled first), and how many of
   them are zone to zone, and the violations split in two: **from the router's copper** (should be 0) and **already on the board** (were there
   before the run; not the router's to fix).
+- **Differential pairs routed as two nets** (in `report.md`): a pair a stage could not route side by side,
+  with the reason (no room, or P and N swap sides between the ends). Its tracks are uncoupled; the skew per pair
+  is in "Layout rules". Route it by hand if the interface needs a coupled pair.
 - **Not finished**: one line per net still unconnected, with a reason (below) and a picture in `diagnosis/`
   (MCP: `explain_net`, which returns the picture). Zone-to-zone items are listed there too, with the two zones
   named: two pours of one net (or two pieces of one pour) that nothing joins. The DRC refilled the zones, so a

@@ -1192,7 +1192,8 @@ def summary(r):
             'length_mm': round(r['length'], 1), 'swap_nets': swaps, 'moves': r.get('moves', []),
             'ripped_items': sum(len(x.get('items', [])) for x in r.get('auto_rip', [])),
             'ripped_for': sorted({w for x in r.get('auto_rip', []) for w in x.get('why', [])}),
-            'legalized': r.get('legalized', {}), 'hotspots': r.get('hotspots', []), 'fixed': r.get('fixed', [])}
+            'legalized': r.get('legalized', {}), 'hotspots': r.get('hotspots', []), 'fixed': r.get('fixed', []),
+            'pairs_failed': r.get('pairs_failed', [])}
 
 
 def short(d):
@@ -1222,6 +1223,23 @@ def working_copy_md(rep):
     return L + ['']
 
 
+def pairs_md(rep):
+    """the pairs a stage could not route together (each routed as two single nets): the last reason per pair"""
+    why = {}
+    for s in rep.get('stages', []):
+        for f in s.get('pairs_failed', []):
+            why[tuple(f['pair'])] = (s['stage'], f['why'])
+    if not why:
+        return []
+    L = ['', '## Differential pairs routed as two nets', '',
+         'Warning: these pairs were not routed side by side, so their tracks are uncoupled and their lengths may differ '
+         '(the skew per pair is in "Layout rules", Diff pairs). Route them by hand if the interface needs a coupled pair.', '']
+    for (P, N), (stg, w) in sorted(why.items()):
+        L.append('- %s / %s: %s (%s)' % (P.split('/')[-1], N.split('/')[-1], w, stg) +
+                 ('. Swap P and N at one end, or route a via crossover by hand' if 'swap sides' in w else ''))
+    return L
+
+
 def report_md(rep):
     L = ['# pcb-router report', '', 'Board: `%s`' % rep['board'], 'Result: `%s`' % rep['final'], '',
          'Unconnected before: %d' % rep['unconnected_before'], ''] + working_copy_md(rep) + ['## Stages', '',
@@ -1239,6 +1257,7 @@ def report_md(rep):
             L.append('- %s: moved %d vias; dropped %s' % (name, len(x.get('nudged', [])), ', '.join(
                 '%s (%s)' % (d['net'].split('/')[-1], d['rule']) for d in x.get('dropped', [])) or 'nothing'))
     L += ['', 'Exact-check violations written: %d' % rep.get('exact_written', 0)]
+    L += pairs_md(rep)
     t = rep.get('tidy')
     if t and t.get('before') and t.get('after'):
         b, f = t['before'], t['after']
