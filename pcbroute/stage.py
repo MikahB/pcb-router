@@ -473,6 +473,12 @@ class Ctx:
             return hh if a == b else max(hh, m.via_dia + max(m.R.clearance(a), m.R.clearance(b)))
         todo = [(n, False) for n in self.pending_nets()] + \
                [(n, True) for n in self.nets if not power_net(n) and len(self.pads.get(n, [])) >= 2]
+        if self.st.get('rails_yield'):
+            # a supply routed as a track keeps no via spots in the finish rounds: they sit next to the pins of the
+            # part it feeds and wall in its signals (on a test board a 6-pad +1V2 around a QFN, which never
+            # routed, cost 5 of the QFN's signals)
+            from .nets import is_track_rail
+            todo = [(n, mine) for n, mine in todo if not is_track_rail(n)]
         for n, mine in todo:
             for p in self.pads.get(n, []):
                 # area-array balls the stage has an escape plan for (escapes / reserve / swap groups): spots next
