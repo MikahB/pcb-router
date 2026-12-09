@@ -68,30 +68,6 @@ def test_pair_with_via_pair(tmp_path):
     assert math.dist(vp[0], vn[0]) >= 0.2 + 0.25 - 1e-6        # hole to hole
 
 
-def test_diagnose_names_the_blocking_copper(tmp_path):
-    from pcbroute.diagnose import diagnose
-    cfg, st = setup(tmp_path)
-    b = json.load(open(cfg['board_json']))
-    # net A from (2, 12) to (18, 12), a loose track of net X walls in the left pad
-    b['pads'] += [{'ref': 'R1', 'n': '1', 'net': 'A', 'x': 2.0, 'y': 12.0, 'side': 'F', 'th': False, 'layers': ['F.Cu'], 'fn': '', 'type': ''},
-                  {'ref': 'R2', 'n': '1', 'net': 'A', 'x': 18.0, 'y': 12.0, 'side': 'F', 'th': False, 'layers': ['F.Cu'], 'fn': '', 'type': ''}]
-    for x, y in ((2.0, 12.0), (18.0, 12.0)):
-        b['shapes']['F.Cu'].append({'k': 'poly', 'pts': [[x - .15, y - .15], [x + .15, y - .15], [x + .15, y + .15], [x - .15, y + .15]],
-                                    'net': 'A', 'ref': 'R%d.1' % (1 if x < 10 else 2)})
-    for a, c in (([1, 11], [3, 11]), ([3, 11], [3, 13.5]), ([3, 13.5], [1, 13.5]), ([1, 13.5], [1, 11])):
-        b['shapes']['F.Cu'].append({'k': 'seg', 'a': a, 'b': c, 'r': 0.06, 'net': 'X', 'ref': 'trk'})
-    b['pads'] += [{'ref': 'R3', 'n': '1', 'net': 'X', 'x': 1.0, 'y': 11.0, 'side': 'F', 'th': False, 'layers': ['F.Cu'], 'fn': '', 'type': ''},
-                  {'ref': 'R4', 'n': '1', 'net': 'X', 'x': 1.0, 'y': 13.5, 'side': 'F', 'th': False, 'layers': ['F.Cu'], 'fn': '', 'type': ''}]
-    b['unconnected'] = [{'net': 'A', 'items': [{'k': 'pad', 'ref': 'R1', 'n': '1', 'x': 2.0, 'y': 12.0},
-                                               {'k': 'pad', 'ref': 'R2', 'n': '1', 'x': 18.0, 'y': 12.0}]}]
-    json.dump(b, open(cfg['board_json'], 'w'))
-    st = dict(st, layers=['F.Cu'], vias='none', pairs=None)
-    cfg['layers'] = ['F.Cu']
-    res = diagnose(cfg, st, ['A'], str(tmp_path / 'diag'), lg=lambda *a: None)
-    assert [r['reason'] for r in res] == ['copper'] and 'X' in res[0]['detail']
-    assert (tmp_path / 'diag').exists() and res[0]['image'].endswith('.png')
-
-
 def test_hole_to_hole_applies_to_the_same_net(tmp_path):
     cfg, st = setup(tmp_path)
     ctx = Ctx(cfg, dict(st, pairs=None), [])
@@ -101,3 +77,66 @@ def test_hole_to_hole_applies_to_the_same_net(tmp_path):
     assert not m.via_ok(10.3, 3.0, 'D_P')            # holes 0.1 mm apart, rule 0.25
     assert m.via_ok(10.5, 3.0, 'D_P')                # 0.3 mm apart
     assert not m.via_free('D_P')[m.fi(10.3, 3.0)]
+
+
+def _wall_board(tmp_path, with_ids):
+    """net A from (2, 12) to (18, 12); a ring of net X tracks walls in the left pad"""
+    cfg, st = setup(tmp_path)
+    b = json.load(open(cfg['board_json']))
+    inp = json.loads(json.dumps(b))
+    (tmp_path / 'input.json').write_text(json.dumps(inp))         # the board the run started from: no X tracks
+    for p, (L, s) in (pad('R1', '1', 'A', 2.0, 12.0), pad('R2', '1', 'A', 18.0, 12.0),
+                      pad('R3', '1', 'X', 1.0, 11.0), pad('R4', '1', 'X', 1.0, 13.5)):
+        b['pads'].append(p); b['shapes'][L].append(s)
+    for k, (a, c) in enumerate((([1, 11], [3, 11]), ([3, 11], [3, 13.5]), ([3, 13.5], [1, 13.5]), ([1, 13.5], [1, 11]))):
+        t = {'k': 'seg', 'a': a, 'b': c, 'r': 0.06, 'net': 'X', 'ref': 'trk'}
+        if with_ids:
+            t['id'] = 'x%d' % k          # after apply, the copper of the run has board ids like any other
+        b['shapes']['F.Cu'].append(t)
+    b['unconnected'] = [{'net': 'A', 'items': [{'k': 'pad', 'ref': 'R1', 'n': '1', 'x': 2.0, 'y': 12.0},
+                                               {'k': 'pad', 'ref': 'R2', 'n': '1', 'x': 18.0, 'y': 12.0}]}]
+    json.dump(b, open(cfg['board_json'], 'w'))
+    cfg['layers'] = ['F.Cu']
+    return cfg, dict(st, layers=['F.Cu'], vias='none', pairs=None)
+
+
+def test_diagnose_names_the_blocking_copper(tmp_path):
+    from pcbroute.diagnose import diagnose
+    cfg, st = _wall_board(tmp_path, False)
+    res = diagnose(cfg, st, ['A'], str(tmp_path / 'diag'), lg=lambda *a: None)
+    assert [r['reason'] for r in res] == ['copper'] and 'X' in res[0]['detail']
+    assert (tmp_path / 'diag').exists() and res[0]['image'].endswith('.png')
+
+
+def test_diagnose_counts_the_runs_own_copper_as_loose(tmp_path):
+    # on a routed board every track has an id: without the input board the ring looks like the board's own
+    # copper (enclosed); with it, the ring is copper the run added (copper, X named)
+    from pcbroute.diagnose import diagnose
+    cfg, st = _wall_board(tmp_path, True)
+    res = diagnose(cfg, st, ['A'], str(tmp_path / 'd1'), lg=lambda *a: None)
+    assert [r['reason'] for r in res] == ['enclosed']
+    res = diagnose(cfg, st, ['A'], str(tmp_path / 'd2'), lg=lambda *a: None, input_board_json=str(tmp_path / 'input.json'))
+    assert [r['reason'] for r in res] == ['copper'] and 'X' in res[0]['detail'] and 'this run added' in res[0]['detail']
+
+
+def test_diagnose_names_a_sealed_pad(tmp_path):
+    # U1.1 (net A) sits in a ring of U1 pads of net Y 0.3 mm away: with width 0.1 and clearance 0.1 no track
+    # can leave it, and nothing the diagnosis relaxes (loose copper, small parts) changes that
+    from pcbroute.diagnose import diagnose
+    cfg, st = setup(tmp_path)
+    b = json.load(open(cfg['board_json']))
+    items = [pad('U1', '1', 'A', 4.0, 7.0), pad('R2', '1', 'A', 16.0, 7.0)]
+    k = 2
+    for dx in (-0.3, 0, 0.3):
+        for dy in (-0.3, 0, 0.3):
+            if dx or dy:
+                items.append(pad('U1', str(k), 'Y', 4.0 + dx, 7.0 + dy, s=0.12)); k += 1
+    for p, (L, s) in items:
+        b['pads'].append(p); b['shapes'][L].append(s)
+    b['unconnected'] = [{'net': 'A', 'items': [{'k': 'pad', 'ref': 'U1', 'n': '1', 'x': 4.0, 'y': 7.0},
+                                               {'k': 'pad', 'ref': 'R2', 'n': '1', 'x': 16.0, 'y': 7.0}]}]
+    json.dump(b, open(cfg['board_json'], 'w'))
+    cfg['layers'] = ['F.Cu']
+    res = diagnose(cfg, dict(st, layers=['F.Cu'], vias='none', pairs=None), ['A'], str(tmp_path / 'diag'), lg=lambda *a: None)
+    assert [r['reason'] for r in res] == ['sealed pad'] and res[0]['sealed'] == ['U1.1'], res
+    assert 'neckdown' in res[0]['detail'] and 'U1' in res[0]['detail']

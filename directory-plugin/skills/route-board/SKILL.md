@@ -62,7 +62,7 @@ it returns and call it again. Show the user `explain_config`: the stages it will
     many: `violations_ours`).
 - For each net in `not_finished`: `explain_net` gives the reason and a picture of what is in the way.
   Look at the picture. Read the resource `pcb-router://docs/troubleshooting` once: it maps each reason
-  (`congestion`, `copper`, `parts`, `enclosed`, the `plane:` ones) to the config keys to try, in order.
+  (`congestion`, `copper`, `parts`, `sealed pad`, `enclosed`, the `plane:` ones) to the config keys to try, in order.
   Propose the first fix from it to the user, or say the net needs a hand route in KiCad. Use only keys
   that doc or `pcb-router://docs/config` names; don't invent any.
 - `pin_map` for the swap table; offer to update the user's XDC from it.

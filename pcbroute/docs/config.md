@@ -404,7 +404,8 @@ has the longer playbook: how to read a run, the power-pad reasons, and how rerun
 | reason | what to do |
 |---|---|
 | `congestion` | it routes alone: more `iters` or `seeds`, or a bus/fan-out stage of its own |
-| `copper` | loose copper of other nets is in the way (the nets are named): another finish round (`rounds`), or `rip` it in the config |
+| `copper` | copper of other nets is in the way (the nets are named): copper this run added, or loose copper of the board. Another finish round (`rounds`), or `rip` it in the config |
+| `sealed pad` | a track of the net's width and clearance can't leave a pad (named): the pads around it are too close. Add a `neckdown` rule for the part |
 | `parts` | the parts named are in the way: add them to `movable`, raise `move_max`, or move them in KiCad |
 | `plane` | power or ground pads that never reach their plane: no room for a via, no via of the net within `fanout.reach` and no free spot in its plane within `fanout.new_via_reach`. Give the parts room, raise `reach`, or add a plane area for the net |
 | `enclosed` | nothing loose is in the way: protected or locked copper, large parts or zone keep-outs. Loosen `protect`, allow more layers or vias for the net (`net_layers`, `vias`), or change the placement |

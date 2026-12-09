@@ -1,8 +1,11 @@
 # diagnose.py : why is a net still unconnected after the last round? Each net is tried again on the
 # final board, step by step, and the first step that lets it through names the reason:
 #   routes alone      -> it lost to congestion (more iterations or seeds, or route it in a stage of its own)
-#   + loose copper    -> loose copper of other nets is in the way (unblock may rip it)
+#   + loose copper    -> copper of other nets is in the way: copper this run added (when the input board is
+#                        known), or loose copper without a board id (unblock may rip it)
 #   + small parts     -> parts in the way that could not move (no room, or not movable)
+#   sealed pad        -> nothing helps because a pad of the net has no room to leave it with the net's width and
+#                        clearance: the pads around it are too close (a fine-pitch part; `neckdown` frees it)
 #   nothing helps     -> walled in by protected or locked copper, large parts, zones or its own layer/via limits
 # One PNG per net shows its pieces, the path found and what is in the way.
 import os
@@ -25,18 +28,76 @@ def _short(n):
     return n.split('/')[-1] or n
 
 
-def diagnose(cfg, st, nets, out_dir, max_nets=40, lg=log):
-    """cfg / st: the finish config and stage on the final board. Returns a list of
-    {net, reason, detail, blockers, image}"""
+def input_copper_ids(board_json):
+    """ids of the tracks, vias and holes on the board the run started from (its extracted json)"""
+    import json
+    try:
+        b = json.load(open(board_json))
+    except (OSError, ValueError, TypeError):
+        return None
+    return sorted({sh['id'] for L, ss in b.get('shapes', {}).items() for sh in ss if sh['k'] != 'poly' and sh.get('id')})
+
+
+def sealed_pads(ctx, net, terms):
+    """pads of net that a track of the net's width and clearance can't leave in ctx: from the pad, the free cells
+    (8-connected, on any of its layers) never reach past the pad's own copper. Returns ['REF.N', ...]"""
+    import numpy as np
+    from scipy.ndimage import label
+    r = ctx.r; m = ctx.m; G = m.FG
+    fb = r.fb(net)
+    polys = {}
+    for L, ss in ctx.board['shapes'].items():
+        for s in ss:
+            if s['k'] == 'poly' and s.get('net') == net and s.get('ref'):
+                polys.setdefault(s['ref'], []).append(s)
+    pads = [q for q in ctx.board['pads'] if q['net'] == net]
+    out = []
+    for t in terms:
+        pts = [(L, x, y) for (L, x, y) in t if L in r.layers]
+        if not pts or not pads:
+            continue
+        L0, x0, y0 = pts[0]
+        p = min(pads, key=lambda q: (q['x'] - x0) ** 2 + (q['y'] - y0) ** 2)
+        xs = [x for _, x, _ in pts]; ys = [y for _, _, y in pts]
+        for s in polys.get('%s.%s' % (p['ref'], p['n']), []):
+            xs += [v[0] for v in s['pts']]; ys += [v[1] for v in s['pts']]
+        bx0, by0, bx1, by1 = min(xs) - 2 * G, min(ys) - 2 * G, max(xs) + 2 * G, max(ys) + 2 * G
+        (j0, i0), (j1, i1) = m.fi(bx0, by0), m.fi(bx1, by1)
+        pad_ = 6         # cells of room around the pad's box: reaching any of them means the track gets out
+        J0, I0 = max(0, j0 - pad_), max(0, i0 - pad_)
+        J1, I1 = min(fb.shape[1] - 1, j1 + pad_), min(fb.shape[2] - 1, i1 + pad_)
+        leaves = False
+        for L, x, y in pts:
+            li = r.layers.index(L)
+            win = fb[li, J0:J1 + 1, I0:I1 + 1]
+            lab, _ = label(win, structure=np.ones((3, 3), bool))
+            j, i = m.fi(x, y)
+            if not (J0 <= j <= J1 and I0 <= i <= I1) or not lab[j - J0, i - I0]:
+                continue
+            jj, ii = np.nonzero(lab == lab[j - J0, i - I0])
+            jj = jj + J0; ii = ii + I0
+            if ((jj < j0) | (jj > j1) | (ii < i0) | (ii > i1)).any():
+                leaves = True; break
+        if not leaves:
+            out.append('%s.%s' % (p['ref'], p['n']))
+    return out
+
+
+def diagnose(cfg, st, nets, out_dir, max_nets=40, lg=log, input_board_json=None):
+    """cfg / st: the finish config and stage on the final board. input_board_json: the extracted board the run
+    started from; with it, the copper the run added counts as loose (else it carries board ids by now and would
+    look like the board's own). Returns a list of {net, reason, detail, blockers, image}"""
     os.makedirs(out_dir, exist_ok=True)
     st = dict(st, nets={'unconnected': True, 'only': list(nets)}, rip_stage_nets=False, groups=[])
     base = Ctx(cfg, st, [])
+    ids = input_copper_ids(input_board_json) if input_board_json else None
+    rcfg = cfg if ids is None else dict(cfg, input_copper_ids=ids)
     out = []
     rel = {}
 
     def relaxed(mode):          # built once for all nets (they don't depend on the net)
         if mode not in rel:
-            c = Ctx(cfg, dict(st, fanout=None), [], relax=mode); prep(c); soft_costs(c)
+            c = Ctx(rcfg, dict(st, fanout=None), [], relax=mode); prep(c); soft_costs(c)
             rel[mode] = c
         return rel[mode]
     for n in base.nets[:max_nets]:
@@ -54,7 +115,8 @@ def diagnose(cfg, st, nets, out_dir, max_nets=40, lg=log):
             if p is not None:
                 bl = blockers(rx, n, p, kinds=('trk', 'via')); ctx = rx
                 nets_in_way = sorted({s['net'] for L, s in bl})
-                rec.update(reason='copper', detail='walled in by loose copper of other nets, which unblock may rip: ' +
+                rec.update(reason='copper', detail=('walled in by copper this run added for other nets: ' if ids is not None else
+                                                    'walled in by loose copper of other nets, which unblock may rip: ') +
                            ', '.join(_short(x) for x in nets_in_way) + '. Another finish round, or `rip` in the config, frees it',
                            blockers=[_item(L, s) for L, s in bl])
             else:
@@ -66,8 +128,17 @@ def diagnose(cfg, st, nets, out_dir, max_nets=40, lg=log):
                     rec.update(reason='parts', detail='needs room where these parts sit: ' + (', '.join(refs) or '?') +
                                '. Add them to "movable", raise "move_max", or move them by hand', blockers=[_item(L, s) for L, s in bl])
                 else:
-                    rec.update(reason='enclosed', detail='no path even without loose copper and small parts: protected or locked copper, '
-                               'large parts, zone keep-outs, or the net\'s layer and via limits wall it in')
+                    sp = sealed_pads(rp, n, rp.terms(n))
+                    if sp:
+                        refs = sorted({x.rsplit('.', 1)[0] for x in sp})
+                        rec.update(reason='sealed pad', sealed=sp,
+                                   detail='%s: no room to leave the pad with width %.3g mm and clearance %.3g mm, the pads '
+                                   'around it are too close. A `neckdown` rule for %s (a narrower track and clearance inside '
+                                   'the part) frees it' % (', '.join(sp), rp.r.netw.get(n, rp.R.width(n)), rp.R.clearance(n),
+                                                           ', '.join(refs)))
+                    else:
+                        rec.update(reason='enclosed', detail='no path even without loose copper and small parts: protected or locked copper, '
+                                   'large parts, zone keep-outs, or the net\'s layer and via limits wall it in')
         rec['image'] = _png(ctx, n, T, p, rec, out_dir)
         lg('  diagnose %s: %s' % (_short(n), rec['reason']))
         out.append(rec)

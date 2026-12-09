@@ -275,6 +275,11 @@ class Ctx:
             small = {r for r, ps in byref.items() if r not in locked and (relax == 'any' or movable(cfg, r, len(ps)))
                      and not any(p['net'] in stage_nets for p in ps)}
         self.relaxed = []           # (layer, shape) left out by relax
+        # copper with a board id counts as the board's own and stays; except, when the caller names the ids of the
+        # input board (diagnose on a routed board), the copper this run added, which has ids of its own by now
+        inp = cfg.get('input_copper_ids')
+        inp = None if inp is None else set(inp)
+        own = (lambda s: False) if inp is None else (lambda s: bool(s.get('id')) and s['id'] not in inp)
         att = {id(sh) for L, sh in attached(board, relax[1])} if isinstance(relax, tuple) else set()
 
         def skip(s, L):
@@ -286,12 +291,15 @@ class Ctx:
                 pid = s.get('ref', '') if s['k'] == 'poly' else s.get('id', '')
                 if isinstance(relax, tuple):
                     return pid.startswith(relax[1] + '.') or id(s) in att
-                loose = s['k'] != 'poly' and s.get('ref') in ('trk', 'via', 'hole') and not s.get('id') and (relax in ('locked', 'all', 'any') or not s.get('locked')) \
+                # copper the run added is loose whatever its width (a board whose signal class is 0.25 mm wide
+                # has only "wide" tracks); the board's own copper only when thin and not a power feed
+                loose = s['k'] != 'poly' and s.get('ref') in ('trk', 'via', 'hole') and (relax in ('locked', 'all', 'any') or not s.get('locked')) \
                     and not any(r.search(s['net']) for r in protect) \
-                    and not (s['k'] == 'seg' and 2 * s['r'] >= rfw - 1e-6
-                             and not (power_net(s['net']) and math.dist(s['a'], s['b']) <= cfg.get('power_stub_max', 3.0))) \
-                    and not (s['k'] == 'seg' and power_net(s['net']) and math.dist(s['a'], s['b']) > cfg.get('power_stub_max', 3.0)) \
-                    and self.R.netclass(s['net']) not in cfg.get('protect_classes', ['RF'])
+                    and self.R.netclass(s['net']) not in cfg.get('protect_classes', ['RF']) \
+                    and (own(s) or not s.get('id')
+                         and not (s['k'] == 'seg' and 2 * s['r'] >= rfw - 1e-6
+                                  and not (power_net(s['net']) and math.dist(s['a'], s['b']) <= cfg.get('power_stub_max', 3.0)))
+                         and not (s['k'] == 'seg' and power_net(s['net']) and math.dist(s['a'], s['b']) > cfg.get('power_stub_max', 3.0)))
                 part = relax in ('parts', 'all', 'any') and pid.split('.')[0] in small
                 if loose or part:
                     if s.get('ref') != 'hole':

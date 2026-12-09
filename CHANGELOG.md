@@ -12,6 +12,12 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   but the grid needs a small margin and its points are not on the pad's axis, so those nets never left their
   pads (on a regression board, 38 of 52 nets). The check gives the widest track that fits with the clearance
   kept (0.155 mm there), and says when that is below the board's minimum track width.
+- The diagnosis tells the run's own copper from a real wall. After the result is written, every track the run
+  added has a board id, so the "without loose copper" step kept it and most nets came out `enclosed`. It now
+  leaves out the copper the run added (whatever its width), so the verdict is `copper` with the nets in the way.
+- New diagnosis reason `sealed pad`: a pad of the net that a track of the net's width and clearance can't leave,
+  because the pads around it are too close (a fine-pitch part). The detail names the pads and the part to give a
+  `neckdown` rule.
 
 - Runs are repeatable: the board is now read with its tracks and vias in a fixed order. KiCad saves new tracks in
   the order of their random UUIDs, and the router breaks ties by input order, so the same board, code and seeds
