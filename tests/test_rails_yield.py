@@ -81,4 +81,5 @@ def test_is_track_rail():
 
 def test_finish_rounds_let_rails_yield():
     from pcbroute.__main__ import finish_stage
-    assert finish_stage({'layers': ['F.Cu', 'B.Cu']})['rails_yield'] is True
+    st = finish_stage({'layers': ['F.Cu', 'B.Cu']})
+    assert st['rails_yield'] is True and st['rails_out'] is True

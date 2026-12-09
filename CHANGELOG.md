@@ -7,12 +7,13 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 ## Unreleased
 
 - Supplies routed as tracks (a power net by name with no zone anywhere, such as a `+1V2` from an LDO to its
-  decaps) give way to the signals. Unblock and the hotspot rounds no longer rip or move anything for such a
-  rail, and in the finish rounds it is routed after the signals in every pass, only through room no other net
-  uses; a pass that leaves the rail open scores a little better than one that leaves a signal open. The finish
-  rounds also keep no via spots for such a rail. On a test board a 6-pad `+1V2` around a QFN kept via spots
-  next to the QFN's pins in the finish rounds, never connected, and cost 5 of the QFN's signals. The compiled stages (local, buses, fan-outs) still route these rails as
-  before. A net named in `signal_nets` is a full signal and does not give way.
+  decaps) give way to the signals. The finish rounds leave them out (the plain pass after each round routes
+  them with their net class width, as before the rule that routes them as tracks), unblock and the hotspot rounds no longer rip
+  or move anything for them, and a stage that still has one among its nets routes it after the signals, only
+  through room no other net uses, and keeps no via spots for it in the finish. On a test board a 6-pad `+1V2`
+  around a QFN, which never connected, cost 4 of the QFN's signals as one of the finish rounds' nets. The compiled
+  stages (local, buses, fan-outs) still route these rails as before. A net named in `signal_nets` is a full
+  signal and does not give way.
 - `finish.nets.exclude` keeps nets out of the whole finish (issue #7). The plain pass and the island pass gave
   every net still unconnected a trial of its own, and a trial routes its net whatever the exclude says, so a
   net left to be routed by hand (a USB pair, an RF net) was routed anyway. Both passes now leave those nets out

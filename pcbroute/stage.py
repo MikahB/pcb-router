@@ -644,6 +644,12 @@ class Ctx:
         if 'only' in sel:
             out &= set(sel['only'])
         out = {n for n in out if len(pads.get(n, [])) > 1 and not power_net(n) and n not in prev_nets}
+        if self.st.get('rails_out'):
+            # the finish rounds leave supplies routed as tracks to the plain pass after them: as one of the round's
+            # nets (even one that gives way) a 6-pad +1V2 around a QFN, which never routed, cost 4 of the QFN's
+            # signals on a test board
+            from .nets import is_track_rail
+            out = {n for n in out if not is_track_rail(n)}
         if sel.get('unrouted_only'):
             def routed(n):
                 return any(s['k'] == 'seg' and s['net'] == n and math.dist(s['a'], s['b']) > 0.7
