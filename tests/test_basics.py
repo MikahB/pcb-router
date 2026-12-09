@@ -469,7 +469,7 @@ def test_finish_nets_exclude_keeps_nets_out_of_the_plain_pass(tmp_path, monkeypa
         return {'segs': {}, 'vias': {}}
     monkeypatch.setattr(m, 'run_stage', run_stage)
     island_nets = []
-    monkeypatch.setattr(m, 'islands', lambda c, b, nets=(): island_nets.append(list(nets)) or [])
+    monkeypatch.setattr(m, 'islands', lambda c, b, nets=(), first=(): island_nets.append(list(nets)) or [])
     tr = lambda x: {'k': 'track', 'x': x, 'y': 0.0, 'layer': 'F.Cu'}
     raw = [{'net': n, 'items': [tr(1.0), tr(2.0)]} for n in ('/USB_DP', '/SIG', '/USB_DM')]
     d = {'unconnected': 3, 'unconnected_real': 3, 'violations': {}, 'unconnected_nets': ['/USB_DP', '/SIG', '/USB_DM'],
