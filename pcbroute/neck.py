@@ -109,19 +109,47 @@ def not_zones(text):
         q = re.match(r"^\(?A\.(intersects\w+)\('([^']*)'\) \|\| B\.\1\('\2'\)\)?"
                      r"(?: && A\.Type != 'Zone' && B\.Type != 'Zone')?$", c.strip())
         return m.group(1) + condition(q.group(1), q.group(2)) + m.group(3) if q else m.group(0)
-    return re.sub(r'(\(rule "pcbroute[^"]*"\s*\(condition ")([^"]*)(")', fix, text)
+    text = re.sub(r'(\(rule "pcbroute[^"]*"\s*\(condition ")([^"]*)(")', fix, text)
+    # rules written before the width became a cap asked for at least the region's width: now at most
+    return re.sub(r'(\(rule "pcbroute neck-down[^"]*"\s*\(condition "[^"]*"\)\s*\(constraint track_width )\(min ([^)]*)\)\)',
+                  r'\1(max \2))', text)
 
 
-def dru(regions, base=''):
-    """KiCad custom rules (.kicad_dru text): the project's own rules, then one rule per region (see condition)"""
+def min_track(cfg):
+    """the narrowest track the board allows: fab.min_track, else the project's minimum track width, else its
+    narrowest netclass track; None when the project says nothing"""
+    m = (cfg.get('fab') or {}).get('min_track')
+    if m:
+        return float(m)
+    import json
+    try:
+        pro = json.load(open(cfg['project']))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    m = (pro.get('board') or {}).get('design_settings', {}).get('rules', {}).get('min_track_width')
+    if m:
+        return float(m)
+    ws = [c.get('track_width') for c in (pro.get('net_settings') or {}).get('classes', []) if c.get('track_width')]
+    return float(min(ws)) if ws else None
+
+
+def dru(regions, base='', min_track=None):
+    """KiCad custom rules (.kicad_dru text): the project's own rules, then one rule per region (see condition).
+    A region caps the track width at its width (max) and keeps the board's minimum (min_track, see min_track())"""
+    import re
+    # a project that took the routed rules back (pcb-router sync) has the regions' rules already: written anew
+    for r in regions:
+        base = re.sub(r'\(rule "pcbroute neck-down %s".*?\n(?=\(rule |\Z)' % re.escape(r['ref']), '',
+                      base + ('' if base.endswith('\n') else '\n'), flags=re.S)
     lines = [l for l in not_zones(base).splitlines() if l.strip() and not l.strip().startswith('(version')]
     out = ['(version 1)'] + lines
     for r in regions:
         f = 'intersectsArea' if r.get('area') else 'intersectsCourtyard'
         k = r.get('area') or r['ref']
+        lo = '(min %smm) ' % round(min(float(min_track), float(r['w'])), 4) if min_track else ''
         out += ['(rule "pcbroute neck-down %s"' % r['ref'],
                 '  (condition "%s")' % condition(f, k),
-                '  (constraint track_width (min %smm))' % r['w'],
+                '  (constraint track_width %s(max %smm))' % (lo, r['w']),
                 '  (constraint clearance (min %smm)))' % r['c']]
     return '\n'.join(out) + '\n'
 

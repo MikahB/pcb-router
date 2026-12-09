@@ -113,3 +113,32 @@ def test_a_pour_keeps_its_clearance_and_tracks_keep_the_neck_down(tmp_path):
     assert clearance_errors() == []
     os.remove(os.path.join(d, 't.kicad_dru'))
     assert len(clearance_errors()) == 1             # without the rule they are too close
+
+
+def test_the_neck_width_is_a_cap_and_the_board_minimum_stays():
+    # issue #1: the rule asked for tracks of at least the region's width, so DRC flagged the narrower (legal)
+    # tracks inside the courtyard
+    w = dict(REGION, w=0.15)
+    t = dru([w], min_track=0.1)
+    assert '(constraint track_width (min 0.1mm) (max 0.15mm))' in t
+    assert '(constraint clearance (min 0.1mm))' in t
+    # a minimum above the region's width does not make the rule impossible
+    assert '(constraint track_width (min 0.15mm) (max 0.15mm))' in dru([w], min_track=0.2)
+    assert '(constraint track_width (max 0.15mm))' in dru([w])
+    # rules written before (min only) are read as a cap; the region's own old rule is written anew, once
+    assert '(constraint track_width (max 0.1mm))' in not_zones(OLD)
+    t = dru([w], OLD, min_track=0.1)
+    assert t.count('(rule "pcbroute neck-down U1"') == 1 and '(rule "own"' in t
+    assert '(min 0.1mm) (max 0.15mm)' in t
+
+
+def test_min_track_comes_from_fab_then_the_project(tmp_path):
+    from pcbroute.neck import min_track
+    pro = tmp_path / 'p.kicad_pro'
+    classes = {'net_settings': {'classes': [{'name': 'Default', 'track_width': 0.2}, {'name': 'Fine', 'track_width': 0.12}]}}
+    pro.write_text(json.dumps(dict(classes, board={'design_settings': {'rules': {'min_track_width': 0.09}}})))
+    assert min_track({'project': str(pro), 'fab': {'min_track': 0.1}}) == 0.1
+    assert min_track({'project': str(pro)}) == 0.09
+    pro.write_text(json.dumps(dict(classes, board={'design_settings': {'rules': {'min_track_width': 0.0}}})))
+    assert min_track({'project': str(pro)}) == 0.12
+    assert min_track({'project': str(tmp_path / 'missing.kicad_pro')}) is None
