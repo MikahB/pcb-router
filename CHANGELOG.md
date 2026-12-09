@@ -22,6 +22,12 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   stages place. They now read the config the way a run does: paths relative to the config file and the `fab`
   section resolved, so the via is `fab.via`, else the top-level `via`, else the project's Default netclass via.
   An explicit `--via` (MCP: `via`) still wins. Routing is the same.
+- The `local` stage is documented (config.md, top level): what it routes (signal nets whose pads all lie within
+  `span` mm, 8 by default, none on an area-array part), where it runs (after the plane vias, before the buses and
+  fan-outs), its settings, and `"local": false` to turn it off. It is on by default in configs that compile their
+  stages from `buses` / `fanout`, which surprised users who never asked for it, so `explain`, `plan` and the run
+  log now say when it was added without the config setting `local`, and how to turn it off. Which stages run is
+  unchanged (a config with its own `stages` never got the local stage), so routing is the same.
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,

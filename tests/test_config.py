@@ -114,3 +114,18 @@ def test_check_names_a_via_below_the_projects_own_rules(tmp_path):
     probs = _project_checks({'project': str(pro)}, {'via': [0.3, 0.15]})
     assert len(probs) == 1 and probs[0][0] == 'error' and 'min_through_hole_diameter' in probs[0][1]
     assert _project_checks({'project': str(pro)}, {'via': [0.35, 0.2]}) == []
+
+
+def test_explain_says_when_the_local_stage_was_added_without_asking():
+    # issue #5: the local stage comes in by default; explain (and plan, and the run log) say so and how to turn
+    # it off. A config that sets "local", or brings its own stages, gets no note (and no added stage).
+    from pcbroute.config import explain, implicit_local
+    note = implicit_local(cfg())
+    assert note and '"local": false' in note and '8 mm' in note
+    assert 'note: ' + note in explain(cfg(), board())
+    for c in (cfg(local=False), cfg(local='auto'), cfg(local={'span': 5})):
+        assert implicit_local(c) is None and note not in explain(c, board())
+    own = {'board': 'x.kicad_pcb', 'layers': {'signal': ['F.Cu', 'B.Cu']},
+           'stages': [{'name': 'fix', 'nets': {'match': ['^D']}, 'layers': ['F.Cu', 'B.Cu']}]}
+    assert implicit_local(own) is None
+    assert [s['name'] for s in compile_config(dict(own), board())['stages']] == ['fix']
