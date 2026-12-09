@@ -54,6 +54,12 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   (M zone-to-zone)`; MCP `get_report` adds `zone_to_zone_after` and `pours_not_joined`
   (`not_zone_to_zone_after` stays). When the first finish round is discarded, the plain pass now runs on the board
   before it (it had none).
+- Differential pairs: new key `pair_crossover` (default `false`; top level or per stage). When P and N swap sides
+  between the ends, the pair is routed together with a via crossover instead of falling back to two single nets:
+  at the first layer change of the pair's route, N takes its via a little before it and P a little after, so each
+  net crosses the other's line on the other layer; a route with no layer change gets one N dive instead (N under
+  P on another layer, two N vias, P crosses over on its own layer). `report.md` lists the pairs routed with a
+  crossover. Closes the crossover ask of #3, reported by fcarraustewart.
 - Differential pairs: `_P_C` / `_N_C` (a lane after its AC coupling caps) are pair endings by default, so
   `pairs: "auto"` routes such a lane together. The example board's `PCIE_PER0_P_C` / `PCIE_PER0_N_C` were routed
   as two single nets.
