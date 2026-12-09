@@ -6,6 +6,13 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
+  router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
+  0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,
+  but the grid needs a small margin and its points are not on the pad's axis, so those nets never left their
+  pads (on a regression board, 38 of 52 nets). The check gives the widest track that fits with the clearance
+  kept (0.155 mm there), and says when that is below the board's minimum track width.
+
 - Runs are repeatable: the board is now read with its tracks and vias in a fixed order. KiCad saves new tracks in
   the order of their random UUIDs, and the router breaks ties by input order, so the same board, code and seeds
   could route differently from one run to the next (a regression board left 3 or 7 nets unconnected).

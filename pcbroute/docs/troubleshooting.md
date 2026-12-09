@@ -46,6 +46,10 @@ Other keys that often help:
 
 - **BGA escapes that don't fit** (fine pitch, wide netclass): `escape.via_in_pad` per part (needs filled, capped
   vias at fab), or `neckdown` to narrow wide tracks inside the part's courtyard.
+- **Nets of a fine-pitch QFN or QFP never leave their pads** (a 0.4 mm pitch part with a 0.2 mm track and
+  clearance): a track on the pad's axis is exactly the clearance away from the next pads, which the grid can't
+  use. `pcb-router check` names the part and the `neckdown` width that frees it (tracks narrower inside its
+  courtyard, the clearance unchanged); check that your fab allows that width.
 - **A bus that doesn't close**: more `seeds` and `iters` for the bus stage, its `layers`, or a `flexible` group
   on the FPGA side so nets can trade pins (confirm with the user: it changes the pinout).
 - **A clock or sensitive net routed where it shouldn't be**: `net_layers`, `no_escape`, `cost_regions`.

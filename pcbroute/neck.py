@@ -124,3 +124,118 @@ def dru(regions, base=''):
                 '  (constraint track_width (min %smm))' % r['w'],
                 '  (constraint clearance (min %smm)))' % r['c']]
     return '\n'.join(out) + '\n'
+
+
+# ---- sealed pads: parts whose pads a track of the net class can't leave --------------------------------------
+# On a fine-pitch part (a 0.4 mm pitch QFN with 0.2 mm pads and a 0.2 mm track and clearance) a track on a pad's
+# axis is exactly the clearance away from the next pads. KiCad accepts that, but the router's grid needs a
+# margin on top, and its points are not on the pad's axis, so no point on the pad is free and the net can't
+# leave it (on an empty board too). sealed_parts finds those parts from the pad geometry alone and says which
+# neck-down width would free them.
+
+def _half_axes(pts, x, y, k=6):
+    """the four ways out of a pad along its axes, each as points from the centre out to just past its edge"""
+    import numpy as np
+    P = np.array(pts, float) - (x, y)
+    if len(P) < 3:
+        return [[(x, y)]]
+    vals, vecs = np.linalg.eigh(P.T @ P)
+    out = []
+    for u in (vecs[:, 0], vecs[:, 1]):
+        for s in (1.0, -1.0):
+            t1 = float(np.max(P @ (u * s))) + 0.025
+            # from one fine cell out: the cell at the centre is a terminal, free whatever is around it
+            out.append([(x + s * u[0] * t, y + s * u[1] * t) for t in np.linspace(0.025, t1, k)])
+    return out
+
+
+def sealed_parts(cfg, board, rules=None):
+    """{ref: {'pads': [n, ...], 'width': class width, 'clearance': class clearance, 'max_width': the
+    widest track (0.005 mm steps) that leaves every one of them on the grid, or 0}}. Only pads of signal nets with
+    two or more pads; pads inside a neckdown region are checked with its width and clearance."""
+    import math
+    from .nets import is_power as power_net
+    from .pins import polydist
+    from .rules import Rules
+    R = rules or Rules(cfg['project'], cfg.get('rules'))
+    regions = cfg.get('neck_regions')
+    if regions is None:
+        regions = compile_regions(cfg, board)
+    M = cfg.get('margin', 0.01); FG = cfg.get('grid', 0.05) / 2
+    polys = {}
+    for L, ss in board['shapes'].items():
+        for s in ss:
+            if s['k'] == 'poly' and s.get('ref') and '.' in s['ref']:
+                polys.setdefault(L, []).append(s)
+    npads = {}          # distinct (part, pad number) per net: two pads of one number are one terminal
+    for p in board['pads']:
+        npads.setdefault(p['net'], set()).add((p['ref'], p['n']))
+    npads = {n: len(v) for n, v in npads.items()}
+    found = {}          # (ref, n) -> [sealed?, max width] per pad of that number
+    for p in board['pads']:
+        net = p['net']
+        if p['th'] or not net or power_net(net) or npads.get(net, 0) < 2 or net.startswith('unconnected-'):
+            continue
+        L = p['layers'][0] if p['layers'] else None
+        # the pad's own copper: its shapes that hold its centre (a part may have two pads of one number)
+        own = [s for s in polys.get(L, []) if s['ref'] == '%s.%s' % (p['ref'], p['n']) and polydist(p['x'], p['y'], s['pts']) == 0.0]
+        if not own:
+            continue
+        w = R.width(net); c = R.clearance(net)
+        k = at(regions, p['x'], p['y'])
+        if k:
+            w = min(w, k[0]); c = min(c, k[1])
+        reach = 1.0 + w + c
+        others = [s for s in polys.get(L, []) if s.get('net') != net and
+                  min(v[0] for v in s['pts']) < p['x'] + reach and max(v[0] for v in s['pts']) > p['x'] - reach and
+                  min(v[1] for v in s['pts']) < p['y'] + reach and max(v[1] for v in s['pts']) > p['y'] - reach]
+        if not others:
+            continue
+        # a track leaves along one of the pad's axes, from the centre out past its edge: the tightest spot on
+        # the best of the four ways decides
+        best = -1.0
+        for half in _half_axes([v for s in own for v in s['pts']], p['x'], p['y']):
+            sl = min(polydist(x, y, s['pts']) - max(c, min(R.clearance(s['net']) if s['net'] else R.min_clearance,
+                                                           k[1] if k else 9.0)) for x, y in half for s in others)
+            best = max(best, sl)
+        hw = best - M - FG / 2          # the half width a track on the grid may have there
+        found.setdefault((p['ref'], p['n']), []).append((hw < w / 2 - 1e-9, max(0.0, math.floor(2 * hw / 0.005 + 1e-6) * 0.005), w, c))
+    out = {}
+    for (ref, n), v in sorted(found.items()):
+        if not all(x[0] for x in v):        # another pad of the number has room: the net leaves there
+            continue
+        mw = round(max(x[1] for x in v), 3); w = max(x[2] for x in v); c = max(x[3] for x in v)
+        e = out.setdefault(ref, {'pads': [], 'width': w, 'clearance': c, 'max_width': mw})
+        e['pads'].append(n)
+        e['width'] = max(e['width'], w); e['clearance'] = max(e['clearance'], c); e['max_width'] = min(e['max_width'], mw)
+    return out
+
+
+def sealed_advice(cfg, board, rules=None):
+    """(level, message) per part with sealed pads, for `pcb-router check` and `explain` (nothing without the
+    project's net classes)"""
+    import os
+    from .rules import Rules
+    if rules is None and not os.path.exists(cfg.get('project') or ''):
+        return []
+    R = rules or Rules(cfg['project'], cfg.get('rules'))
+    import json
+    try:
+        bmin = json.load(open(cfg['project'])).get('board', {}).get('design_settings', {}).get('rules', {}).get('min_track_width')
+    except (OSError, ValueError, KeyError, TypeError):
+        bmin = None
+    out = []
+    for ref, e in sorted(sealed_parts(cfg, board, R).items()):
+        head = ('%s: %d pads (%s) can\'t be left by a %.3g mm track at %.3g mm clearance on the router\'s grid: the '
+                'pads around them are too close, and those nets stay unconnected' %
+                (ref, len(e['pads']), ', '.join(sorted(e['pads'], key=lambda n: (len(n), n))[:8]) + (' ...' if len(e['pads']) > 8 else ''),
+                 e['width'], e['clearance']))
+        if e['max_width'] <= 0:
+            out.append(('warn', head + '. Even a very narrow track does not fit: a neckdown rule with a smaller clearance, or route them by hand'))
+            continue
+        tip = ('. A neckdown rule frees them: "neckdown": [{"refs": "%s", "width": %.3g, "clearance": %.3g}] '
+               '(tracks %.3g mm wide inside the part\'s courtyard)' % (ref, e['max_width'], e['clearance'], e['max_width']))
+        if bmin and e['max_width'] < bmin - 1e-9:
+            tip += ', narrower than the board\'s %.3g mm minimum track width: only if your fab allows it' % bmin
+        out.append(('warn', head + tip))
+    return out

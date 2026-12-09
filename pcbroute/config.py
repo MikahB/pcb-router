@@ -318,6 +318,8 @@ def check_config(cfg, board):
         if L in planes:
             out.append(('warn', 'layer %s carries a plane (zones cover much of the board): routing on it cuts the plane. '
                                 'Leave it out of layers.signal unless you mean it' % L))
+    from .neck import sealed_advice
+    out += sealed_advice(c, board)
     for ref, pc in cfg.get('parts', {}).items():
         if ref not in refs:
             out.append(('error', 'part %s is not on the board' % ref))
@@ -425,4 +427,8 @@ def explain(cfg, board):
             st['name'], what, '/'.join(st['layers']), st.get('groups') or '-', st.get('vias'),
             len(st.get('init', ['keep'])) * len(st.get('seeds', [1])), st.get('iters', 200)))
     L.append('finish: %d rounds of "route what KiCad still reports unconnected, vias to the planes"' % c['finish'].get('rounds', 3))
+    for r in c.get('neck_regions', []):
+        L.append('neck-down on %s: tracks at most %.3g mm, clearance at most %.3g mm' % (r['ref'], r['w'], r['c']))
+    from .neck import sealed_advice
+    L += ['note: ' + m for lvl, m in sealed_advice(c, board)]
     return '\n'.join(L)
