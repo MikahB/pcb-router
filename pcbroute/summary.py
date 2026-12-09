@@ -60,8 +60,9 @@ def summary_lines(report, assign=None, board=None):
     if d:
         ours = sum((d.get('ours') or {}).values()) if 'ours' in d else None
         pre = sum((d.get('pre') or {}).values()) if 'pre' in d else None
-        L.append('KiCad DRC of the result: %d unconnected (%d not zone-to-zone)%s.' % (
-            d['unconnected'], d['unconnected_real'],
+        zz = d.get('unconnected_zone', 0)
+        L.append('KiCad DRC of the result: %d unconnected%s%s.' % (
+            d['unconnected'], ' (%d of them zone to zone: pours of one net that nothing joins)' % zz if zz else '',
             '; violations from the router\'s copper: %d, already on the board: %d' % (ours, pre) if ours is not None else ''))
         if d['unconnected_real']:
             L.append('Not finished: see "Not finished" in report.md for why each net is still open; finish those in KiCad.')

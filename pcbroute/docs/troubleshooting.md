@@ -12,12 +12,15 @@ Every key named here is described in full in the config reference (`pcb-router d
   `assign.json` (MCP: `pin_map`) must go into the FPGA constraints and the schematic before the board is
   ordered. No swaps happen without a `flexible` group.
 - **PART MOVES**: parts nudged (and turned, only with `rotate`) to free a net. Each move is at most `move_max`.
-- **KiCad DRC of the result**: KiCad's own count of unconnected items, of which "not zone-to-zone" are the
-  real ones (zone-to-zone items are usually a plane split in two that a refill or a stitching via closes), and the
-  violations split in two: **from the router's copper** (should be 0) and **already on the board** (were there
+- **KiCad DRC of the result**: KiCad's own count of unconnected items (zones refilled first), and how many of
+  them are zone to zone, and the violations split in two: **from the router's copper** (should be 0) and **already on the board** (were there
   before the run; not the router's to fix).
 - **Not finished**: one line per net still unconnected, with a reason (below) and a picture in `diagnosis/`
-  (MCP: `explain_net`, which returns the picture).
+  (MCP: `explain_net`, which returns the picture). Zone-to-zone items are listed there too, with the two zones
+  named: two pours of one net (or two pieces of one pour) that nothing joins. The DRC refilled the zones, so a
+  refill won't close them. The finish tries a via where the pours overlap on different layers, then a track
+  between them; what is left needs a via, a track or one zone over both areas in KiCad (MCP `get_report`: its
+  pours_not_joined list).
 
 The rounds table lists KiCad's counts after every finish round. A round that made things worse is
 **discarded**; the result is the last round that was kept.
@@ -96,12 +99,14 @@ What a dense board (BGAs on 6 or more layers, RF next to digital) usually needs 
     code, so a different version routes them again. There is no container image yet.
 - **The log** (`run.log` under the MCP server, the terminal otherwise) has one line per step:
   - `stage <name>: N scenarios`, then per stage what it routed and how many nets failed;
-  - `after <round>: unconnected N (M not zone-to-zone)`: KiCad's counts after each finish round;
+  - `after <round>: unconnected N (M zone-to-zone)`: KiCad's counts after each finish round;
   - `plain pass <net>[ pair <items>][ via to its plane][ at 0.15 mm][ with rips]: <counts>[ (not kept)]`: one trial
     of the plain pass. `pair` routes only the two pieces KiCad names; `at 0.15 mm` is a retry with a narrower
     track; `with rips` may rip other nets' copper and route them again. A trial is kept only when it helps, and
-    a trial with rips only when KiCad's count of real (not zone-to-zone) unconnected items drops; "(not kept)"
+    a trial with rips only when KiCad's count of unconnected items drops; "(not kept)"
     means the board went back to how it was before the trial.
+  - `plain pass <net> pours on <layer> and <layer> joined by a via at x, y: <counts>`: a cut-off piece of a zone net
+    whose pour overlaps the rest of the net's pour on another layer, joined by one via there.
 - `--no-finish` stops after the stages: quick to see whether a bus closes before spending time on finish rounds.
 - `--no-tidy` skips the tidy-up at the end (stubs, straighter tracks, 45 degree corners): to compare the raw routes.
 - After hand edits in KiCad, `pcb-router diagnose route.json board.kicad_pcb` (MCP: `diagnose`) explains what is
@@ -177,8 +182,8 @@ The loop, per round:
    ```
 
    Silkscreen and library items (violation types starting `silk_` and `lib_footprint_`) don't affect routing.
-   Count the real unconnected items apart from zone-to-zone ones (both ends are zones: usually a plane split in
-   two, closed by a refill or a stitching via).
+   Every unconnected item counts, zone-to-zone ones too (both ends are zones): the DRC refilled the zones, so
+   it is two pours of one net, or a plane split in two, that a via, a track or one zone over both has to join.
 
    **After any placement change** (`move-part`, `swap-footprint`, `moves` in the config, the courtyard fixer), also
    run `pcb-router decap-check <board>` (MCP `decap_check`): it is read-only and lists caps up to 1 µF more than
@@ -192,7 +197,7 @@ The loop, per round:
    there is no key yet to put the nets a change was made for first.
 7. **Repeat until nothing is left**, and keep a change list: a markdown file next to the board with every change
    (what, where, why, the DRC before and after). Keep each run's `report.md` and log too, with a table of runs
-   (date, version, config change, unconnected real / zone-to-zone, violations from the router, time), so a change
+   (date, version, config change, unconnected / of them zone-to-zone, violations from the router, time), so a change
    that made things worse is easy to find.
 8. **Check the result independently** before calling it done: KiCad's DRC is the reference, and a second look
    at the pictures of the last open nets (by the user, or a second agent that did not make the changes) catches a

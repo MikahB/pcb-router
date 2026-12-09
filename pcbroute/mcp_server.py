@@ -288,7 +288,7 @@ def _tail(path, n=20):
 
 
 RE_STAGE = re.compile(r'^stage (\S+): \d+ scenarios')
-RE_AFTER = re.compile(r'^after (\S+): unconnected (\d+) \((\d+) not zone-to-zone\)')
+RE_AFTER = re.compile(r'^after (\S+): unconnected (\d+) \((\d+) zone-to-zone\)')
 
 
 def _progress(st):
@@ -312,7 +312,7 @@ def _progress(st):
             cur = m.group(1)
         m = RE_AFTER.match(l)
         if m:
-            rounds.append({'after': m.group(1), 'unconnected': int(m.group(2)), 'not_zone_to_zone': int(m.group(3))})
+            rounds.append({'after': m.group(1), 'unconnected': int(m.group(2)), 'zone_to_zone': int(m.group(3))})
     res = {'state': st['state'], 'kind': st.get('kind', 'run'), 'config': st['config'], 'out': out,
            'elapsed_s': round((st.get('ended') or time.time()) - st.get('started', time.time())),
            'current_stage': cur, 'planned_stages': names,
@@ -443,11 +443,12 @@ def get_report(config: str) -> dict:
     for r in rep.get('rounds', []):
         d = r.get('drc') or {}
         rounds.append({'board': os.path.basename(r.get('board', '')), 'unconnected': d.get('unconnected'),
-                       'not_zone_to_zone': d.get('unconnected_real'), 'violations_ours': d.get('ours'),
+                       'zone_to_zone': d.get('unconnected_zone', 0), 'violations_ours': d.get('ours'),
                        'violations_pre_existing': d.get('pre'), 'discarded': bool(r.get('discarded'))})
     final = kept_round(rep) or {}
     return {'summary': summary_lines(rep, assign, board), 'unconnected_before': rep.get('unconnected_before'),
-            'unconnected_after': final.get('unconnected'), 'not_zone_to_zone_after': final.get('unconnected_real'),
+            'unconnected_after': final.get('unconnected'), 'zone_to_zone_after': final.get('unconnected_zone', 0),
+            'pours_not_joined': final.get('zone_opens', []),
             'stages': stages, 'rounds': rounds,
             'not_finished': [{k: x.get(k) for k in ('net', 'reason', 'detail', 'blockers')} for x in rep.get('diagnosis', [])],
             'files': {'routed_board': rep.get('final'), 'report_md': os.path.join(out, 'report.md'),

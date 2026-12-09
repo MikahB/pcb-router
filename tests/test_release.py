@@ -31,7 +31,7 @@ def test_config_version():
 
 
 def _report(moves=(), swaps=0, discarded_last=True):
-    rounds = [{'board': 'routed_0', 'drc': {'unconnected': 12, 'unconnected_real': 3, 'ours': {}, 'pre': {'silk': 5}}},
+    rounds = [{'board': 'routed_0', 'drc': {'unconnected': 12, 'unconnected_real': 12, 'unconnected_zone': 9, 'ours': {}, 'pre': {'silk': 5}}},
               {'board': 'routed_1', 'drc': {'unconnected': 40, 'unconnected_real': 30, 'ours': {'clearance': 2}, 'pre': {}},
                'discarded': discarded_last}]
     return {'stages': [{'stage': 'main', 'swap_nets': swaps, 'moves': list(moves)}], 'rounds': rounds}
@@ -43,7 +43,7 @@ def test_summary_pin_swaps_against_the_input_board():
     L = summary.summary_lines(_report(swaps=2), assign, board)
     assert L[0].startswith('PIN SWAPS: 1 net moved') and '1 on U1' in L[0] and 'assign.json' in L[0]
     # the discarded round is not the result
-    assert any('12 unconnected (3 not zone-to-zone)' in l and "router's copper: 0" in l for l in L)
+    assert any('12 unconnected (9 of them zone to zone' in l and "router's copper: 0" in l for l in L)
     assert summary.pin_changes(assign, board) == [('U1', 'D1', 'A2', 'B7')]
 
 

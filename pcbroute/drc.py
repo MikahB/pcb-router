@@ -7,7 +7,8 @@ LAST_ERROR = ''     # what kicad-cli said when it wrote no report
 PAT = [('pad', re.compile(r'^Pad (\S+) \[(.*)\] of (\S+) on (\S+)')),
        ('track', re.compile(r'^Track \[(.*)\] on (\S+)')),
        ('via', re.compile(r'^Via \[(.*)\] on')),
-       ('zone', re.compile(r"^Zone '.*' \[(.*)\] on (\S+)"))]
+       # a zone without a name has none in the text: "Zone [GND] on F.Cu, B.Cu and In1.Cu, priority 0"
+       ('zone', re.compile(r"^Zone (?:'(.*)' )?\[(.*?)\] on (.+?)(?:, priority \d+)?$"))]
 
 
 def item(it):
@@ -20,8 +21,37 @@ def item(it):
             return {'k': k, 'n': m.group(1), 'net': m.group(2), 'ref': m.group(3), 'layer': m.group(4).rstrip(','), 'x': x, 'y': y}
         if k == 'via':
             return {'k': k, 'net': m.group(1), 'x': x, 'y': y}
+        if k == 'zone':
+            return {'k': k, 'net': m.group(2), 'layer': re.split(r'[, ]', m.group(3))[0], 'x': x, 'y': y,
+                    'name': m.group(1) or '', 'layers': m.group(3)}
         return {'k': k, 'net': m.group(1), 'layer': m.group(2).rstrip(','), 'x': x, 'y': y}
     return {'k': 'other', 'net': '', 'x': x, 'y': y, 'd': d}
+
+
+def zone_only(u):
+    """an unconnected item whose ends are all zones: two pours of one net (or two pieces of one pour) that
+    nothing joins. drc() refills the zones first, so it is still open after the refill: a real open"""
+    return bool(u['items']) and all(i['k'] == 'zone' for i in u['items'])
+
+
+def zone_text(it):
+    """a zone end of an unconnected item, for the report: "zone 'hub' on F.Cu" (KiCad's position of a zone is
+    its outline's first corner)"""
+    return 'zone%s on %s (corner %.2f, %.2f)' % (" '%s'" % it['name'] if it.get('name') else '',
+                                                 it.get('layers') or it.get('layer', '?'), it['x'], it['y'])
+
+
+def counts(d):
+    """the unconnected counts of a drc() result: 'unconnected' (every item), 'unconnected_real' (every item too:
+    a zone-to-zone item is still there after the refill, so it is an open like any other), 'unconnected_zone'
+    (those zone to zone), 'unconnected_nets' (the nets with an open the finish can route: a pad, track or via
+    end), 'zone_open_nets' and 'zone_opens' ([{'net', 'zones': [text]}]: pours of one net nothing joins)"""
+    zo = [u for u in d['unconnected'] if zone_only(u)]
+    rest = [u for u in d['unconnected'] if not zone_only(u)]
+    return {'unconnected': len(d['unconnected']), 'unconnected_real': len(rest) + len(zo), 'unconnected_zone': len(zo),
+            'unconnected_nets': sorted({u['net'] for u in rest if u['net']}),
+            'zone_open_nets': sorted({u['net'] for u in zo if u['net']}),
+            'zone_opens': [{'net': u['net'], 'zones': [zone_text(i) for i in u['items']]} for u in zo]}
 
 
 def unconnected(board, project, cli=KICAD_CLI):

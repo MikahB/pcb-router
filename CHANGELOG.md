@@ -6,6 +6,17 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- A zone-to-zone unconnected item is an open like any other (#9). KiCad's DRC refills the zones first, so
+  two pours of one net that it still reports zone to zone are not joined, and no refill will join them. The
+  run used to count them apart as "not real" and never tried them; two `+3V3` pours with no pad in common stayed
+  open. Now they count with the other unconnected items (a trial that closes a pad but splits a pour is no
+  longer kept as progress), the island pass takes their pieces first and tries a via where the pours overlap on
+  different layers before a track between them, and report.md lists them under "Not finished" with the two zones
+  named. A zone without a name was not recognized at all (KiCad 10 writes no quotes for it): its items had no
+  net, so the plain pass and the diagnosis tried a net called "". The log and report say `unconnected N
+  (M zone-to-zone)`; MCP `get_report` has `zone_to_zone_after` and `pours_not_joined` in place of
+  `not_zone_to_zone_after`. When the first finish round is discarded, the plain pass now runs on the board
+  before it (it had none).
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,

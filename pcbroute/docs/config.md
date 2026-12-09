@@ -168,8 +168,8 @@ and vias, clearances; the types are KiCad's), and on any `fail_any` violation wh
 (shorts, crossings, `track_dangling`, `via_dangling`). With `strict` (default true) the gate runs KiCad's DRC
 a second time with the checks a project may have turned off forced back on (`silk_edge_clearance`,
 `missing_courtyard`, `courtyards_overlap`, the dangling checks and others), and report.md lists the checks the
-project ignores and what the strict run finds. What is left open (unconnected items that are not
-zone-to-zone, the dangling ends of partial routes kept on purpose) is listed in report.md "DRC gate"
+project ignores and what the strict run finds. What is left open (every unconnected item, zone-to-zone ones
+too, and the dangling ends of partial routes kept on purpose) is listed in report.md "DRC gate"
 and fails the run too with `"unconnected": true`. `"drc_gate": false` turns it off.
 `pcb-router drc-gate board.kicad_pcb` runs the gate on any board (read-only, exit 3 when it fails).
 
