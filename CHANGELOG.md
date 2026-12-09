@@ -6,6 +6,10 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- Fixed: rule areas drawn inside a footprint (the no-via area of a Tag-Connect or a connector's keep-out) were not
+  read, only those drawn on the board, so the stages placed vias in them and KiCad's DRC reported
+  `items_not_allowed`. The board reader now takes footprint rule areas too, and so do `viaspot`, `near` and
+  the layout facts (layout rules). Footprint copper zones are still left out, as before.
 - `finish.nets.exclude` keeps nets out of the whole finish (issue #7). The plain pass and the island pass gave
   every net still unconnected a trial of its own, and a trial routes its net whatever the exclude says, so a
   net left to be routed by hand (a USB pair, an RF net) was routed anyway. Both passes now leave those nets out
