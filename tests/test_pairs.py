@@ -140,3 +140,28 @@ def test_diagnose_names_a_sealed_pad(tmp_path):
     res = diagnose(cfg, dict(st, layers=['F.Cu'], vias='none', pairs=None), ['A'], str(tmp_path / 'diag'), lg=lambda *a: None)
     assert [r['reason'] for r in res] == ['sealed pad'] and res[0]['sealed'] == ['U1.1'], res
     assert 'neckdown' in res[0]['detail'] and 'U1' in res[0]['detail']
+
+
+def test_diagnose_names_a_pair_crossover(tmp_path):
+    # L_P / L_N in a corridor of fixed copper on one layer: at U1 N is below P, at C1/C2 P is below N. The routed N
+    # track runs across the corridor, so P can't pass. The diagnosis names the crossover, not the N copper
+    from pcbroute.diagnose import diagnose
+    cfg, st = setup(tmp_path)
+    b = json.load(open(cfg['board_json']))
+    items = [pad('U1', '1', 'L_P', 4.0, 7.4), pad('U1', '2', 'L_N', 4.0, 6.6),
+             pad('C1', '1', 'L_P', 16.0, 6.6), pad('C2', '1', 'L_N', 16.0, 7.4)]
+    for p, (L, s) in items:
+        b['pads'].append(p); b['shapes'][L].append(s)
+    ring = [[3, 5.8], [17, 5.8], [17, 8.2], [3, 8.2]]
+    for k in range(4):
+        b['shapes']['F.Cu'].append({'k': 'seg', 'a': ring[k], 'b': ring[(k + 1) % 4], 'r': 0.05, 'net': 'X', 'ref': 'trk', 'id': 'x%d' % k})
+    for k, (a, c) in enumerate((([3.0, 6.6], [4.0, 6.6]), ([4.0, 6.6], [16.0, 7.4]), ([16.0, 7.4], [17.0, 7.4]))):
+        # N's track runs wall to wall (on a real board its ends sit between balls and caps)
+        b['shapes']['F.Cu'].append({'k': 'seg', 'a': a, 'b': c, 'r': 0.05, 'net': 'L_N', 'ref': 'trk', 'id': 'n%d' % k})
+    b['unconnected'] = [{'net': 'L_P', 'items': [{'k': 'pad', 'ref': 'U1', 'n': '1', 'x': 4.0, 'y': 7.4},
+                                                 {'k': 'pad', 'ref': 'C1', 'n': '1', 'x': 16.0, 'y': 6.6}]}]
+    json.dump(b, open(cfg['board_json'], 'w'))
+    cfg['layers'] = ['F.Cu']
+    res = diagnose(cfg, dict(st, layers=['F.Cu'], vias='none', pairs=None), ['L_P'], str(tmp_path / 'diag'), lg=lambda *a: None)
+    assert [r['reason'] for r in res] == ['pair crossover'] and res[0]['pair'] == ['L_P', 'L_N'], res
+    assert 'polarity' in res[0]['detail']

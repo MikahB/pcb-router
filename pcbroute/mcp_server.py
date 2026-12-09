@@ -474,7 +474,8 @@ def _diagnoses(out):
 @mcp.tool(annotations=READ)
 def explain_net(config: str, net: str):
     """Why one net is still unconnected after the last run or diagnose: the reason (congestion, copper with the
-    nets in the way, parts with the refs in the way, sealed pad with the pads, enclosed), the blockers, what to change in the config,
+    nets in the way, parts with the refs in the way, sealed pad with the pads, pair crossover
+    with the pair, enclosed), the blockers, what to change in the config,
     and the picture of the net and what is in the way. net: the net name as in report.md (e.g. "+1V8")."""
     path, _, out = _load_config(config)
     ds = _diagnoses(out)

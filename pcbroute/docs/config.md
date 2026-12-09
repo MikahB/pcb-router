@@ -82,7 +82,7 @@ pins, and which layers the bus may use.
 | `series_refs` | `^(R\|FB\|L)\d` | 2-pin series parts a bus may pass through (both nets count as the bus) |
 | `connector_refs` | `^(J\|P\|CN\|TP\|X)\d` | connectors and test points: their pins get reserved escapes |
 | `passive_refs` | `^(R\|C\|L\|FB\|D\|LED\|TP)\d` | parts that are never the end of a bus (`detect`, `plan`) |
-| `pair_suffixes` | `[["_P", "_N"], ["+", "-"]]` | name endings of differential pairs for `pairs: "auto"` |
+| `pair_suffixes` | `[["_P", "_N"], ["+", "-"], ["_P_C", "_N_C"]]` | name endings of differential pairs for `pairs: "auto"` (`_P_C`/`_N_C`: a lane after its AC coupling caps) |
 | `cleanup` | `{"duplicate_vias": true}` | fixes to the working copy of the input board before routing: `duplicate_vias` drops a via closer than the board's hole-to-hole minimum to another via of its net (left by an earlier tool), keeping the one with tracks, else the first; two that both have tracks stay and are reported. What it dropped is in `report.md`. The input board is never written; when nothing is dropped the run works on the input board itself |
 | `zones` | none | copper zones added to a working copy of the board before routing (power islands, plane extensions); see [Zones](#zones) |
 | `kicad_python`, `kicad_cli` | found | KiCad's python (with `pcbnew`) and `kicad-cli`, when they are not where KiCad installs them (or set `KICAD_PYTHON` / `KICAD_CLI`) |
@@ -415,6 +415,7 @@ has the longer playbook: how to read a run, the power-pad reasons, and how rerun
 |---|---|
 | `congestion` | it routes alone: more `iters` or `seeds`, or a bus/fan-out stage of its own |
 | `copper` | copper of other nets is in the way (the nets are named): copper this run added, or loose copper of the board. Another finish round (`rounds`), or `rip` it in the config |
+| `pair crossover` | the net's pair (named) has P and N on opposite sides at its two ends, so the two tracks must cross: swap P and N at one end in the schematic (lane polarity inversion allows it on PCIe, USB 3, SATA), or route the pair by hand |
 | `sealed pad` | a track of the net's width and clearance can't leave a pad (named): the pads around it are too close. Add a `neckdown` rule for the part |
 | `parts` | the parts named are in the way: add them to `movable`, raise `move_max`, or move them in KiCad |
 | `plane` | power or ground pads that never reach their plane: no room for a via, no via of the net within `fanout.reach` and no free spot in its plane within `fanout.new_via_reach`. Give the parts room, raise `reach`, or add a plane area for the net |

@@ -421,7 +421,7 @@ Then:
   without the copper this run added for other nets (and loose copper), then without small parts. The
   first step that gets it through names the reason (`congestion`, `copper` with the nets in the way,
   `parts` with the refs in the way, `sealed pad` with the pads a track of the net's width can't leave,
-  `enclosed`), with a PNG per net in `route-out/diagnosis/`. `pcb-router diagnose` does the same for
+  `pair crossover` when P and N of its pair swap sides between the ends, `enclosed`), with a PNG per net in `route-out/diagnosis/`. `pcb-router diagnose` does the same for
   any routed board.
 - **`report.md`:** per stage the nets, failures, overlaps, vias, length, swaps, moves and rips, per
   round the KiCad DRC counts, and a "Not finished" section with the diagnosis and its pictures. `assign.json` is the pin map your schematic and FPGA constraints
