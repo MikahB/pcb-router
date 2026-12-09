@@ -54,6 +54,11 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   (M zone-to-zone)`; MCP `get_report` adds `zone_to_zone_after` and `pours_not_joined`
   (`not_zone_to_zone_after` stays). When the first finish round is discarded, the plain pass now runs on the board
   before it (it had none).
+- A net named like a supply (`+1V2`, `VCC`, `+5V`) with no zone on any layer of a board that has zones is routed
+  as a track in the stages, with its net class width, like a signal. Before, every such net was a power net: the
+  stages left it out, the fan-out found no plane for it, and only the last plain pass tried it, one pad pair at a
+  time with everything else already routed. Nets listed in `power_nets` stay power nets; a board with no zones at
+  all keeps the old rule.
 - Fixed: a net whose name KiCad escapes in the board file (a label `JTAG/TDI` is saved as `/JTAG{slash}TDI`)
   was never routed by the finish rounds. KiCad's DRC report shows the name unescaped, so the net had no pads
   under that name; the diagnosis then called it a power net with no plane. DRC net names now take the board's
