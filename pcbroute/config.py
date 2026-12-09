@@ -124,6 +124,19 @@ def pin_power_nets(cfg, board):
     return library.power_pin_nets(board, cfg)
 
 
+LOCAL_SPAN = 8.0        # the local stage's default span, mm
+
+
+def implicit_local(cfg):
+    """a note when compile_config adds the local stage without the config asking for it ("local" not set, no
+    explicit "stages"), else None"""
+    if cfg.get('stages') or 'local' in cfg:
+        return None
+    return ('a "local" stage is added before the buses and fan-outs: nets whose pads all lie within %g mm of each '
+            'other, none on an area-array part, routed first. Set "local": false to turn it off, or '
+            '"local": {"span": mm, ...stage keys} to change it' % LOCAL_SPAN)
+
+
 def compile_config(cfg, board):
     """intent config -> cfg with 'groups' and 'stages' (a config that already has stages is returned as is)"""
     from .neck import compile_regions
@@ -197,7 +210,7 @@ def compile_config(cfg, board):
     lc_ = cfg.get('local', 'auto')
     if lc_:
         lc_ = {} if lc_ in ('auto', True) else dict(lc_)
-        stages.append({'name': 'local', 'nets': {'local': lc_.get('span', 8.0), 'local_exclude_refs': sorted(bg),
+        stages.append({'name': 'local', 'nets': {'local': lc_.get('span', LOCAL_SPAN), 'local_exclude_refs': sorted(bg),
                                                  'unrouted_only': True},
                        'groups': [], 'layers': sig, 'layer_cost': {L: (1.0 if L in (sig[0], sig[-1]) else 1.2) for L in sig},
                        'vias': 'all', 'viacost': 6.0, 'reserve': [], 'escapes': [], 'init': ['keep'], 'seeds': [1, 2],
@@ -431,4 +444,6 @@ def explain(cfg, board):
         L.append('neck-down on %s: tracks at most %.3g mm, clearance at most %.3g mm' % (r['ref'], r['w'], r['c']))
     from .neck import sealed_advice
     L += ['note: ' + m for lvl, m in sealed_advice(c, board)]
+    if implicit_local(cfg):
+        L.append('note: ' + implicit_local(cfg))
     return '\n'.join(L)

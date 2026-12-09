@@ -887,9 +887,11 @@ def fix_courtyards(cfg, base):
 
 
 def run(cfg, a):
-    from .config import compile_config, check_config
+    from .config import compile_config, check_config, implicit_local
     from .native import backend
     log('search kernels: %s' % backend())
+    if implicit_local(cfg):
+        log('note: ' + implicit_local(cfg))
     base = extract(cfg)
     probs = check_config(cfg, base)
     for lvl, msg in probs:
@@ -1275,6 +1277,9 @@ def detect_cmd(a):
         print('note: %d pin group%s marked flexible: the router may swap those FPGA pins, and the new pin map '
               '(route-out/assign.json) must then go into your constraints and schematic. Remove "flexible" to keep '
               'every pin where it is.' % (nflex, ' is' if nflex == 1 else 's are'))
+    from .config import implicit_local
+    if implicit_local(p):
+        print('note: ' + implicit_local(p))
 
 
 def reproducible():
