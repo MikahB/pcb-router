@@ -800,13 +800,14 @@ def tidy_may_help(d, d2):
 
 def plain_better(d, d2, strict=False):
     """a plain pass is kept when the unconnected count drops by more than the dangling ends it adds, and no other
-    violation (clearance, short, ...) rises. Real items count first; a zone piece joined to its net (all
-    unconnected items) counts when the real ones stay as they were. strict (a trial with rips): the real count
+    violation (clearance, short, a thermal relief its copper starved, ...) rises. Real items count first; a zone
+    piece joined to its net (all unconnected items) counts when the real ones stay as they were. strict (a trial with rips): the real count
     must drop, or stay with a zone piece joined and no more dangling ends. A rip that closes one net and opens
     another is a trade, and fewer dangling ends (the rip takes them along) would keep it"""
     if d2 is None:
         return False
-    hard = lambda v: sum(n for k, n in v.items() if k in COPPER)
+    from .drc import POUR
+    hard = lambda v: sum(n for k, n in v.items() if k in COPPER or k in POUR)
     dang = lambda v: sum(n for k, n in v.items() if k.endswith('_dangling'))
     tot = lambda v: v.get('unconnected', v['unconnected_real'])
     if strict and d2['unconnected_real'] >= d['unconnected_real']:
@@ -821,6 +822,20 @@ def plain_better(d, d2, strict=False):
     return tot(d2) + dang(d2['violations']) < tot(d) + dang(d['violations'])
 
 
+_PADS = {}
+
+
+def _pad_outlines(bj):
+    """the pad outlines of the extracted board (for the thermal reliefs our copper starves), read once per file"""
+    from .drc import pad_outlines
+    if not bj or not os.path.exists(bj):
+        return None
+    key = (bj, os.path.getmtime(bj))
+    if key not in _PADS:
+        _PADS.clear(); _PADS[key] = pad_outlines(json.load(open(bj)))
+    return _PADS[key]
+
+
 def drc_summary(cfg, board, added=None):
     """KiCad DRC of board; with added (the items we wrote, from apply) the violations are split into ours
     (by stage) and pre-existing"""
@@ -832,7 +847,8 @@ def drc_summary(cfg, board, added=None):
     out = {'unconnected': len(d['unconnected']), 'unconnected_real': len(real), 'violations': d['violations'],
            'unconnected_nets': sorted({u['net'] for u in real}), 'raw_unconnected': d['unconnected']}
     if added is not None:
-        out.update(attribute(d['items'], added, {u['net'] for u in d['unconnected'] if u.get('net')}))
+        out.update(attribute(d['items'], added, {u['net'] for u in d['unconnected'] if u.get('net')},
+                             _pad_outlines(cfg.get('board_json'))))
     return out
 
 

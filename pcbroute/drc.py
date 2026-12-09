@@ -114,11 +114,65 @@ def ours(it, added, tol=2e-3):
 
 
 DANGLING = ('track_dangling', 'via_dangling')
+# a thermal relief KiCad could not finish: the item is the pad and its zone, never the copper that cut the spokes
+POUR = ('starved_thermal',)
+THERMAL_REACH = 1.0     # mm from the pad's position to our copper, when the pad's outline is not known
+SPOKE_REACH = 0.6       # mm from the pad's outline to our copper: the thermal gap and the start of a spoke
+_LAYER = re.compile(r'\(layer ([^;)]+)')
+_PTH = re.compile(r'^(?:NPTH|PTH) pad (\S+) \[(.*)\] of (\S+)')     # item() does not read these (no layer)
 
 
-def attribute(violations, added, open_nets=()):
+def pad_outlines(board):
+    """{'REF.N': {layer: [pts, ...]}} of the pads of an extracted board (board.json), for attribute()"""
+    out = {}
+    for L, shp in (board or {}).get('shapes', {}).items():
+        for s in shp:
+            if s['k'] == 'poly' and s.get('ref') and '.' in s['ref']:
+                out.setdefault(s['ref'], {}).setdefault(L, []).append(s['pts'])
+    return out
+
+
+def _segpoly(a, b, pts):
+    from .pins import polydist
+    return min(polydist(a[0], a[1], pts), polydist(b[0], b[1], pts), min(_segd(x, y, a, b) for x, y in pts))
+
+
+def _cuts_spokes(v, added, pads=None):
+    """the added record (another net's track or via, on the violation's layer) next to the pad of a POUR violation,
+    or None. Measured from the pad's outline when pads (pad_outlines) has it, else from its position"""
+    from .pins import polydist
+    m = _LAYER.search(v.get('description', ''))
+    layer = m.group(1).strip() if m else None
+    for it in v.get('items', []):
+        d = item(it)
+        m = _PTH.match(it.get('description', ''))
+        if m:
+            d = {'k': 'pad', 'n': m.group(1), 'net': m.group(2), 'ref': m.group(3), 'x': d['x'], 'y': d['y']}
+        if d['k'] != 'pad':
+            continue
+        L = layer or d.get('layer')
+        polys = ((pads or {}).get('%s.%s' % (d['ref'], d['n'])) or {}).get(L) or []
+        pts = min(polys, key=lambda q: polydist(d['x'], d['y'], q)) if polys else None
+        for r in added:
+            if r['net'] == d['net']:
+                continue
+            if r['k'] == 'via':
+                rv = r.get('d', 0.6) / 2
+                g = polydist(r['x'], r['y'], pts) - rv if pts else math.dist((r['x'], r['y']), (d['x'], d['y'])) - rv
+            elif r.get('a') is not None and (L is None or r['layer'] == L):
+                rw = r.get('w', 0.2) / 2
+                g = _segpoly(r['a'], r['b'], pts) - rw if pts else _segd(d['x'], d['y'], r['a'], r['b']) - rw
+            else:
+                continue
+            if g <= (SPOKE_REACH if pts else THERMAL_REACH):
+                return r
+    return None
+
+
+def attribute(violations, added, open_nets=(), pads=None):
     """split KiCad violations into ours (one of the items is copper we added; with its stage) and pre-existing.
     violations: the 'items' of drc(); added: records from apply_kicad's report ({k, net, layer, a, b | x, y, stage}).
+    A starved thermal relief is ours when our copper of another net lies next to its pad (it cut the spokes).
     A dangling end of our copper on a net that is still unconnected (open_nets) is a partial route the router keeps
     on purpose (cleanup leaves it for the next pass or the user): counted as open_ends, not as ours.
     Returns {'ours': {type: n}, 'pre': {type: n}, 'open_ends': n, 'ours_by_stage': {stage: {type: n}},
@@ -137,6 +191,8 @@ def attribute(violations, added, open_nets=()):
             hit = ours(it, by.get(d.get('net'), []))
             if hit:
                 break
+        if not hit and v['type'] in POUR:
+            hit = _cuts_spokes(v, added, pads)
         if hit and v['type'] in DANGLING and hit['net'] in open_nets:
             ends += 1
         elif hit:

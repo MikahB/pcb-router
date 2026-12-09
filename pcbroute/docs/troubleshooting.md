@@ -15,7 +15,9 @@ Every key named here is described in full in the config reference (`pcb-router d
 - **KiCad DRC of the result**: KiCad's own count of unconnected items, of which "not zone-to-zone" are the
   real ones (zone-to-zone items are usually a plane split in two that a refill or a stitching via closes), and the
   violations split in two: **from the router's copper** (should be 0) and **already on the board** (were there
-  before the run; not the router's to fix).
+  before the run; not the router's to fix). A starved thermal relief (`starved_thermal`: a pad in a pour with
+  fewer spokes than the zone asks for) counts as the router's when its copper of another net lies next to the pad,
+  within 0.6 mm of the pad's outline: KiCad names only the pad and the zone, never the track that cut the spokes.
 - **Not finished**: one line per net still unconnected, with a reason (below) and a picture in `diagnosis/`
   (MCP: `explain_net`, which returns the picture).
 

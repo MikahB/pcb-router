@@ -6,6 +6,11 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- A thermal relief the router's copper starved (`starved_thermal`) counts as the router's in the DRC split. KiCad
+  names only the pad and the zone, so these always came out as "already on the board"; a track or via of another
+  net within 0.6 mm of the pad's outline now makes it the router's. The plain pass no longer keeps a trial that
+  adds one. On a regression board, the 4 a run added next to a USB connector's shield and CC pads were all counted
+  as already on the board before.
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,
