@@ -1530,12 +1530,14 @@ def run_scenario(cfg, stage, prev, init, seed, logp=None):
         lg('%s: congestion history of an earlier run loaded (warm start)' % tag)
     # seeds beyond the first also start from another net order: without swap groups (the finish rounds) the
     # seed changes nothing else, and every scenario would route the same thing
+    from .nets import is_track_rail
     order = list(ctx.nets)
     if seed != 1 and stage.get('shuffle_order', True):
         rnd.shuffle(order)
     best = ctx.r.run(order, ctx.terms, stage.get('iters', 200), on_iter, state, lg, pmax=stage.get('pmax', 200.0), pmul=stage.get('pmul', 1.3),
                      stall=stage.get('stall', 20), anneal_until=stage.get('anneal_until', 0.6), on_stall=on_stall if esc is not False else None, stop=stop,
-                     max_stalls=stage.get('max_stalls', 0), stall_freeze=stage.get('stall_freeze', False))
+                     max_stalls=stage.get('max_stalls', 0), stall_freeze=stage.get('stall_freeze', False),
+                     yield_nets=[n for n in order if is_track_rail(n)] if stage.get('rails_yield') else ())
     if best['score'] == 0 and solved:
         open(solved, 'w').write(tag)
     if hist:

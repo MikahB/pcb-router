@@ -443,7 +443,9 @@ def finish_stage(cfg):
           # a finish round's hotspot rounds re-route every involved net and never paid off: off unless asked for
           'hotspots': False,
           # the bus pin swaps are fixed by now: a hotspot round may rip bus tracks that wall a net in
-          'unlock_buses': True}
+          'unlock_buses': True,
+          # supplies routed as tracks (no zone to land on) give way to the signals: routed last, through free room
+          'rails_yield': True}
     for k, v in f.items():
         if k not in ('rounds', 'power_nets', 'plain_pass', 'plain_pairs', 'plain_rips', 'plain_islands', 'cleanup', 'nets'):
             st[k] = v
