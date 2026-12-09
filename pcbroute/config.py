@@ -169,7 +169,7 @@ def compile_config(cfg, board):
     pp = pin_power_nets(cfg, board)
     if pp:
         cfg['power_nets'] = list(cfg.get('power_nets', [])) + ['^%s$' % re.escape(n) for n in sorted(pp)]
-    _power_cfg(cfg.get('power_nets'), board)
+    _power_cfg(cfg.get('power_nets'), board, cfg.get('signal_nets') or [])
     sig = signal_layers(cfg, board)
     cfg['layers'] = sig
     if cfg.get('window') in (None, 'board'):

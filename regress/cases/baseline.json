@@ -586,62 +586,57 @@
    "ours": {
     "dfm": {
      "by_impact": {
-      "assembly risk": 166,
+      "assembly risk": 163,
       "review": 15
      },
      "by_level": {
-      "error": 16,
-      "warning": 165
+      "error": 15,
+      "warning": 163
      },
      "by_rule": {
       "assembly": 37,
-      "courtyard": 141,
-      "pad_gap": 1,
-      "via_in_pad": 2
+      "courtyard": 141
      },
-     "errors": 16,
-     "total": 181
+     "errors": 15,
+     "total": 178
     },
     "dfm_blocking": 0,
-    "dfm_risk": 166,
-    "drc_errors": 10,
+    "dfm_risk": 163,
+    "drc_errors": 7,
     "drc_warnings": 399,
     "errors": {
-     "clearance": 2,
      "copper_edge_clearance": 2,
-     "starved_thermal": 6
+     "starved_thermal": 5
     },
     "layout": {
      "by_impact": {
-      "assembly risk": 40,
-      "review": 434
+      "assembly risk": 37,
+      "review": 431
      },
      "by_level": {
-      "error": 26,
-      "warning": 448
+      "error": 25,
+      "warning": 443
      },
      "by_rule": {
       "assembly": 37,
       "courtyard": 141,
-      "geometry": 3,
-      "pad_gap": 1,
+      "geometry": 2,
       "silk": 275,
-      "slivers": 15,
-      "via_in_pad": 2
+      "slivers": 13
      },
-     "errors": 26,
-     "total": 474
+     "errors": 25,
+     "total": 468
     },
-    "layout_errors": 26,
+    "layout_errors": 25,
     "length_by_layer": {
-     "B.Cu": 794.8,
-     "F.Cu": 775.7
+     "B.Cu": 925.3,
+     "F.Cu": 923.4
     },
-    "length_mm": 1570.5,
-    "runtime_s": 6250.1,
-    "tracks": 3240,
-    "unconnected": 66,
-    "vias": 155,
+    "length_mm": 1848.8,
+    "runtime_s": 6800.6,
+    "tracks": 3437,
+    "unconnected": 59,
+    "vias": 143,
     "warnings": {
      "isolated_copper": 2,
      "silk_edge_clearance": 9,
@@ -651,10 +646,10 @@
     }
    },
    "versions": {
-    "branch": "claude/competent-chatterjee-df0874",
+    "branch": "claude/power-tracks",
     "cpus": 14,
-    "date": "2026-12-08T09:20:32",
-    "git": "7c8ba5a0fcb9 dirty",
+    "date": "2026-12-09T09:53:27",
+    "git": "3556755ba2c1",
     "jobs": 4,
     "kicad": "10.0.8",
     "pcb_router": "0.1.0a1 (search kernels: numba)",

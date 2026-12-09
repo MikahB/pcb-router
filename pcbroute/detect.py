@@ -8,7 +8,7 @@ CONNECTOR = r'^(J|P|CN|TP|X)\d'        # connectors and test points (config: con
 PASSIVE = r'^(R|C|L|FB|D|LED|TP)\d'    # never a bus end (config: passive_refs)
 
 
-from .nets import is_power as power_net, learn as _learn
+from .nets import is_supply as power_net, learn as _learn     # a supply with no zone is still not a bus net
 from . import library
 
 

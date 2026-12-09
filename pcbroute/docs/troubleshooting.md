@@ -41,7 +41,7 @@ relaxed search found, and what is in the way (red circles).
 | `sealed pad` | a pad of the net (named) has no room to let a track of the net's width and clearance out: the pads around it are too close (a fine-pitch part) | a `neckdown` rule for the part (a narrower track and clearance inside its courtyard; `pcb-router check` gives the width); or a narrower net class for those nets |
 | `enclosed` | no path even without loose copper and small parts: protected or locked copper, large parts, zone keep-outs, or the net's own limits | allow more layers (`net_layers`, `layers`) or vias (`vias` of its bus); loosen `protect` / `protect_classes`; drop a zone from `zone_obstacles`; otherwise the placement must change |
 | `no pieces` | fewer than two pieces of the net inside the routing area | widen `window`; add the layer its pads are on to `layers` |
-| `plane: no plane` | a power or ground pad whose net has no zone on an inner layer | add the plane in KiCad, or a zone with `zones` |
+| `plane: no plane` | a power or ground pad whose net has no zone on an inner layer (a supply with no zone on any layer is routed as a track instead) | add the plane in KiCad, or a zone with `zones` |
 | `plane: plane too far` | no spot inside the net's plane within reach of the pad | raise `fanout.new_via_reach`; extend the plane (`zones`) |
 | `plane: blocked` | spots in the plane exist near the pad but are taken (named) | give the pad room (`movable`, `move_max`); `fanout.join_pads` joins it to a pad of its net that is on the plane |
 | `plane: no route` | legal spots exist but the pad can't reach one alone | `fanout.narrow_width` (a thinner track out of the pad); at a fine-pitch BGA, `via_in_pad` (needs filled and capped vias at fab) |

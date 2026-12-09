@@ -167,7 +167,7 @@ def em_check(board, cfg=None, nets=None):
         raise EditError('board not found: %s' % board)
     s = emaware.settings(cfg) or emaware.settings({'electrical': {'classes': []}})
     b = _extract(board, cfg)
-    configure((cfg or {}).get('power_nets'), b)
+    configure((cfg or {}).get('power_nets'), b, (cfg or {}).get('signal_nets') or [])
     rules = None
     pro = os.path.splitext(board)[0] + '.kicad_pro'
     if os.path.exists(pro):

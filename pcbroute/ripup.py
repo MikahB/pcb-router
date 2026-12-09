@@ -176,7 +176,7 @@ def run_checks(cfg, board_json, sources, log=print):
             from .rules import Rules
             from .nets import configure
             b = json.load(open(board_json))
-            configure(cfg.get('power_nets'), b)
+            configure(cfg.get('power_nets'), b, cfg.get('signal_nets') or [])
             try:
                 stack = emodel.read_stackup(board)
             except (OSError, TypeError):

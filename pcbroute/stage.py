@@ -226,7 +226,7 @@ class Ctx:
         self.R.neck = cfg.get('neck_regions', [])
         board = json.load(open(cfg['board_json']))
         from .nets import configure
-        configure(cfg.get('power_nets'), board)         # nets with inner plane zones are power everywhere
+        configure(cfg.get('power_nets'), board, cfg.get('signal_nets') or [])         # nets with inner plane zones are power everywhere
         self.moves = list(cfg.get('moves', []))
         for r in prev:
             self.moves += r.get('moves', [])
