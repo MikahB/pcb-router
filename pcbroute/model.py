@@ -258,12 +258,25 @@ class Model:
                   max(s['a'][0], s['b'][0]) + s['r'], max(s['a'][1], s['b'][1]) + s['r'])
         else:
             xs = [p[0] for p in s['pts']]; ys = [p[1] for p in s['pts']]; bb = (min(xs), min(ys), max(xs), max(ys))
+        # a pad with its own clearance ('cl', larger than its net's class clearance): free() adds the larger of the
+        # two nets' class clearances, so the shape is grown by what its own clearance asks more. At a point where a
+        # neck-down region caps the clearances, grown by its own clearance less the cap: KiCad's DRC puts a pad's
+        # local clearance before custom rules, so the region's rule does not lower it.
+        own = s.get('cl') or 0.0
+        if own:
+            ca = self.R.clearance(s['net'])
+            own = own if own > ca else 0.0
+        if own:
+            bb = (bb[0] - own, bb[1] - own, bb[2] + own, bb[3] + own)
         if bb[2] < self.X0 - 1 or bb[0] > self.X1 + 1 or bb[3] < self.Y0 - 1 or bb[1] > self.Y1 + 1:
             return
         j0, j1, i0, i1 = self.win(*bb)
         if j1 <= j0 or i1 <= i0:
             return
         d = self.dist(s, j0, j1, i0, i1).astype(np.float32); n = self.id(s['net'])
+        if own:
+            kc = np.minimum(self.NKC[j0:j1, i0:i1], np.float32(ca))
+            d -= (np.float32(own) - kc).astype(np.float32)
         if hole_less is not None:
             infl, cmin, ca = hole_less
             kc = np.clip(self.NKC[j0:j1, i0:i1], np.float32(cmin), np.float32(ca))

@@ -36,6 +36,13 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   connectors and headers still don't. New per-part key `parts.<ref>.area_array` (`true` / `false`) overrides
   the detection, and `check` warns about a part's `escape`, or a stage's `escapes` entry, that no area-array
   part takes.
+- Fixed: a pad's own clearance (set on the pad, or on its footprint, in KiCad) was ignored; the router kept only
+  the netclass clearances, so it put a via 0.59 mm from a fiducial whose pad asks for 0.6 mm and KiCad's DRC
+  reported it. The board read now records the pad's own clearance, and routing, via placement and the fan-out
+  keep the larger of it and the netclass clearances from that pad, as does the exact clearance check after each
+  stage. A neck-down region does not lower it (KiCad's DRC puts a pad's own clearance before custom rules).
+  Boards without such pads route as before. The board json format is now version 7, so a json written by an
+  older version is extracted again on the next run.
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,

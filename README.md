@@ -385,6 +385,8 @@ For every stage:
    separate nets, and the log says why.
 5. **Route** with negotiated congestion (PathFinder) on a 0.05 mm grid. The clearance fields come
    from the project rules: netclass clearances, hole clearance, hole to hole and edge clearance.
+   A pad with its own clearance (set on the pad or its footprint in KiCad) keeps the larger of that
+   and the netclass clearance.
    Each net has its own layers, width and via permission, and the stage can add cost regions and
    no-via regions.
 

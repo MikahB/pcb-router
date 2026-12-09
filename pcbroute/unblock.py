@@ -10,6 +10,7 @@ import math, re
 import numpy as np
 from .stage import Ctx, item_of, attached, log
 from .pins import polydist
+from .rules import item_clearance
 
 
 def path_points(ctx, cells):
@@ -44,7 +45,7 @@ def blockers(ctx, net, cells, kinds=('trk', 'via', 'poly')):
         kind = 'poly' if s['k'] == 'poly' else s.get('ref')
         if kind not in kinds:
             continue
-        need = max(R.clearance(net), R.clearance(s['net'])) + 1e-3
+        need = max(R.clearance(net), item_clearance(R, s)) + 1e-3
         hit = False
         P = by.get(L)
         if P:
@@ -170,7 +171,7 @@ def soft_costs(ctx, cost_via=15.0, cost_power_via=6.0, cost_track=25.0, cost_par
         if j1 <= j0 or i1 <= i0:
             continue
         X = r.Xg[j0:j1, i0:i1]; Y = r.Yg[j0:j1, i0:i1]
-        need = w / 2 + max(R.clearance(s['net']), 0.1)
+        need = w / 2 + max(item_clearance(R, s), 0.1)
         d = shape_dist(s, X.ravel(), Y.ravel()).reshape(X.shape) < need
         for k, LL in enumerate(r.layers):
             if lays is None or LL in lays:
