@@ -7,6 +7,7 @@
 #   sealed pad        -> nothing helps because a pad of the net has no room to leave it with the net's width and
 #                        clearance: the pads around it are too close (a fine-pitch part; `neckdown` frees it)
 #   nothing helps     -> walled in by protected or locked copper, large parts, zones or its own layer/via limits
+#   excluded          -> not tried: finish.nets.exclude leaves it to the user
 # One PNG per net shows its pieces, the path found and what is in the way.
 import os
 import matplotlib
@@ -88,6 +89,9 @@ def diagnose(cfg, st, nets, out_dir, max_nets=40, lg=log, input_board_json=None)
     started from; with it, the copper the run added counts as loose (else it carries board ids by now and would
     look like the board's own). Returns a list of {net, reason, detail, blockers, image}"""
     os.makedirs(out_dir, exist_ok=True)
+    left, nets = excluded(st, nets)
+    if not nets:
+        return left
     st = dict(st, nets={'unconnected': True, 'only': list(nets)}, rip_stage_nets=False, groups=[])
     base = Ctx(cfg, st, [])
     ids = input_copper_ids(input_board_json) if input_board_json else None
@@ -149,7 +153,18 @@ def diagnose(cfg, st, nets, out_dir, max_nets=40, lg=log, input_board_json=None)
         rec = power_pads(base, n, st.get('fanout') or {})
         out.append(rec)
         lg('  diagnose %s: %s (%d pads)' % (_short(n), rec['reason'], rec['pieces']))
-    return out
+    return out + left
+
+
+def excluded(st, nets):
+    """(records, the other nets): the nets the finish stage's nets.exclude leaves out are not tried (the user
+    routes them by hand); each gets the reason `excluded` instead of a routing reason"""
+    import re
+    ex = (st.get('nets') or {}).get('exclude', [])
+    left = [n for n in nets if any(re.search(x, n) for x in ex)]
+    return ([{'net': n, 'reason': 'excluded', 'pieces': 0, 'blockers': [], 'image': None,
+              'detail': 'left out of the finish by `finish.nets.exclude` in the config: route it by hand'} for n in left],
+            [n for n in nets if n not in left])
 
 
 def power_pads(ctx, net, fo):

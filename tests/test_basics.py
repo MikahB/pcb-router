@@ -451,3 +451,48 @@ def test_an_open_nets_dangling_end_is_not_counted_as_our_violation():
     a = attribute(v, added, open_nets={'/x/OPEN'})
     assert a['ours'] == {'track_dangling': 1} and a['open_ends'] == 1 and a['ours_list'][0]['net'] == '/x/DONE'
     assert attribute(v, added)['ours'] == {'track_dangling': 2}
+
+
+def test_finish_nets_exclude_keeps_nets_out_of_the_plain_pass(tmp_path, monkeypatch):
+    """issue #7: a plain-pass trial rejoins its net, and rejoin wins over exclude in select_nets, so the nets
+    finish.nets.exclude names (routed by hand) are left out of the plain pass and the island pass up front"""
+    import pcbroute.__main__ as m
+    proj = tmp_path / 'in.kicad_pro'; proj.write_text('{}')
+    out = tmp_path / 'out'; out.mkdir()
+    cfg = {'out': str(out), 'project': str(proj), 'stages': [], 'layers': {'signal': ['F.Cu']},
+           'finish': {'nets': {'exclude': ['^/USB_D[PM]$']}}}
+    monkeypatch.setattr(m, 'extract', lambda *a, **k: None)
+    rejoin = []
+    def run_stage(c, st, prev, jobs):
+        rejoin.append(st['nets'].get('rejoin'))
+        assert st['nets']['unconnected'] and '^/USB_D[PM]$' in st['nets']['exclude']
+        return {'segs': {}, 'vias': {}}
+    monkeypatch.setattr(m, 'run_stage', run_stage)
+    island_nets = []
+    monkeypatch.setattr(m, 'islands', lambda c, b, nets=(): island_nets.append(list(nets)) or [])
+    tr = lambda x: {'k': 'track', 'x': x, 'y': 0.0, 'layer': 'F.Cu'}
+    raw = [{'net': n, 'items': [tr(1.0), tr(2.0)]} for n in ('/USB_DP', '/SIG', '/USB_DM')]
+    d = {'unconnected': 3, 'unconnected_real': 3, 'violations': {}, 'unconnected_nets': ['/USB_DP', '/SIG', '/USB_DM'],
+         'raw_unconnected': raw}
+    m.plain_pass(cfg, type('A', (), {'jobs': 1})(), str(tmp_path / 'b.kicad_pcb'), d, [], {'stages': [], 'rounds': []})
+    assert rejoin and all(r == ['/SIG'] for r in rejoin)
+    assert island_nets == [['/SIG']]
+    assert m.finish_excluded(cfg, ['/USB_DP', '/SIG', '/USB_DM', '/USB_DP2']) == ['/USB_DP', '/USB_DM']
+
+
+def test_finish_nets_merge_with_the_unconnected_default():
+    """finish.nets replaced the whole selection, so a config with only an exclude routed nothing in the rounds"""
+    from pcbroute.__main__ import finish_stage
+    base = {'layers': ['F.Cu', 'B.Cu']}
+    assert finish_stage(base)['nets'] == {'unconnected': True}
+    assert finish_stage(dict(base, finish={'nets': {'exclude': ['^RF$']}}))['nets'] == {'unconnected': True, 'exclude': ['^RF$']}
+    assert finish_stage(dict(base, finish={'nets': {'unconnected': False, 'match': ['^A$']}}))['nets'] == \
+        {'unconnected': False, 'match': ['^A$']}
+
+
+def test_diagnosis_names_excluded_nets_instead_of_a_routing_reason():
+    from pcbroute.diagnose import excluded
+    recs, rest = excluded({'nets': {'unconnected': True, 'exclude': ['^/USB_D[PM]$']}}, ['/USB_DP', '/SIG', '/USB_DM'])
+    assert rest == ['/SIG']
+    assert [(r['net'], r['reason']) for r in recs] == [('/USB_DP', 'excluded'), ('/USB_DM', 'excluded')]
+    assert excluded({'nets': {'unconnected': True}}, ['/SIG']) == ([], ['/SIG'])

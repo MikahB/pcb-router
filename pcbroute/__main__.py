@@ -421,9 +421,22 @@ def apply(cfg, results, src, dst, ours=None):
     return a
 
 
+def finish_nets(cfg):
+    """the finish stage's net selection: what KiCad still reports unconnected, with finish.nets merged in (its
+    `exclude` leaves nets out that the user routes by hand; `"unconnected": false` turns the default off)"""
+    return dict({'unconnected': True}, **((cfg.get('finish') or {}).get('nets') or {}))
+
+
+def finish_excluded(cfg, nets):
+    """the nets of `nets` that finish.nets.exclude leaves out, in their order: no finish round, plain pass or
+    island trial routes them (a trial's rejoin would route a net whatever the exclude says)"""
+    ex = finish_nets(cfg).get('exclude', [])
+    return [n for n in nets if any(re.search(x, n) for x in ex)]
+
+
 def finish_stage(cfg):
     f = dict(cfg.get('finish', {}))
-    st = {'name': 'finish', 'nets': {'unconnected': True}, 'rip_stage_nets': False, 'layers': cfg['layers'],
+    st = {'name': 'finish', 'nets': finish_nets(cfg), 'rip_stage_nets': False, 'layers': cfg['layers'],
           'vias': 'all', 'viacost': 6.0, 'fanout': {'nets': f.get('power_nets', POWER)}, 'init': ['keep'], 'seeds': [1, 2, 3, 4],
           'iters': 150, 'lock': False, 'reserve': [],
           # a finish round's hotspot rounds re-route every involved net and never paid off: off unless asked for
@@ -431,7 +444,7 @@ def finish_stage(cfg):
           # the bus pin swaps are fixed by now: a hotspot round may rip bus tracks that wall a net in
           'unlock_buses': True}
     for k, v in f.items():
-        if k not in ('rounds', 'power_nets', 'plain_pass', 'plain_pairs', 'plain_rips', 'plain_islands', 'cleanup'):
+        if k not in ('rounds', 'power_nets', 'plain_pass', 'plain_pairs', 'plain_rips', 'plain_islands', 'cleanup', 'nets'):
             st[k] = v
     return st
 
@@ -449,6 +462,10 @@ def plain_pass(cfg, a, cur, d, added, report, tag=''):
     routed on its own, end to end, as a signal would be. A trial's copper is kept only when it helps
     (plain_better). Returns (board, drc)"""
     nets = order_first(list(d['unconnected_nets']) if d else [], cfg.get('finish', {}).get('first', []))
+    ex = finish_excluded(cfg, nets)
+    if ex:
+        log('plain pass: leaving out %s (finish.nets.exclude)' % ', '.join(n.split('/')[-1] or n for n in ex))
+        nets = [n for n in nets if n not in ex]
     power = lambda n: any(re.search(p, n) for p in cfg.get('finish', {}).get('power_nets', POWER))
     tried = set()
     for k, net in enumerate(nets):
@@ -489,6 +506,9 @@ def island_pass(cfg, a, cur, d, added, report, tag, tried):
     KiCad reports zone to zone with no useful position): each is routed end to end to the nearest copper of the
     net's main body, as a power pair"""
     nets = sorted({u['net'] for u in d.get('raw_unconnected', []) if u['net']})
+    nets = [n for n in nets if n not in finish_excluded(cfg, nets)]
+    if not nets:
+        return cur, d
     from .config import signal_layers
     sig = set(signal_layers(cfg, {'layers': ['F.Cu', 'B.Cu']}))
 
@@ -988,8 +1008,10 @@ def run(cfg, a):
             break
         if d is None or d['unconnected_real'] == 0:
             break
-        if not set(d['unconnected_nets']) - set(fixed):
-            log('finish: only nets left that are walled in for good: %s' % ', '.join(n.split('/')[-1] for n in fixed))
+        excl = set(finish_excluded(cfg, d['unconnected_nets']))
+        if not set(d['unconnected_nets']) - set(fixed) - excl:
+            log('finish: only nets left that are walled in for good or left out by finish.nets.exclude: %s' % ', '.join(
+                n.split('/')[-1] for n in sorted(set(fixed) | excl)))
             break
         c2 = dict(cfg, board=cur, board_json=os.path.join(cfg['out'], 'board_%d.json' % k), stages=[finish_stage(cfg)],
                   rip=[], moves=[], groups=[])

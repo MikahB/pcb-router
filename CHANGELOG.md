@@ -6,6 +6,12 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- `finish.nets.exclude` keeps nets out of the whole finish (issue #7). The plain pass and the island pass gave
+  every net still unconnected a trial of its own, and a trial routes its net whatever the exclude says, so a
+  net left to be routed by hand (a USB pair, an RF net) was routed anyway. Both passes now leave those nets out
+  and the log names them. `finish.nets` is also merged into the finish rounds' selection instead of replacing
+  it: a `nets` with only an `exclude` made the rounds route nothing. The diagnosis lists an excluded net as
+  `excluded` instead of trying it, and the finish rounds stop when only excluded or walled-in nets are left.
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,
