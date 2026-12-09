@@ -169,7 +169,7 @@
      "F.Cu": 592.3
     },
     "length_mm": 1218.2,
-    "runtime_s": 28470.9,
+    "runtime_s": 3986.3,
     "tracks": 2826,
     "unconnected": 23,
     "vias": 182,
@@ -184,8 +184,8 @@
    "versions": {
     "branch": "claude/power-tracks",
     "cpus": 14,
-    "date": "2026-12-08T23:04:20",
-    "git": "f4c72d8798c7 dirty",
+    "date": "2026-12-09T07:03:08",
+    "git": "32090891c8fa",
     "jobs": 2,
     "kicad": "10.0.8",
     "pcb_router": "0.1.0a1 (search kernels: numba)",
