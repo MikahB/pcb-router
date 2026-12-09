@@ -11,7 +11,40 @@ from shapely.geometry import LineString
 PAIR_RE = [(r'^(.*)_P$', r'\1_N'), (r'^(.*)_N$', None), (r'^(.*)\+$', r'\1-'), (r'^(.*)P$', r'\1N')]
 
 
-SUFFIXES = [['_P', '_N'], ['+', '-']]       # pair name endings for pairs: "auto" (config: pair_suffixes)
+# pair name endings for pairs: "auto" (config: pair_suffixes). _P_C / _N_C: a lane after its AC coupling caps
+SUFFIXES = [['_P', '_N'], ['+', '-'], ['_P_C', '_N_C']]
+
+
+def mate(n, suffixes=None):
+    """(P, N) of the pair n belongs to by its name, or None"""
+    for sp, sn in (suffixes or SUFFIXES):
+        if n.endswith(sp):
+            return n, n[:len(n) - len(sp)] + sn
+        if n.endswith(sn):
+            return n[:len(n) - len(sn)] + sp, n
+    return None
+
+
+def crosses(pp, pn):
+    """pp, pn: the two pads ({'x', 'y'}) of P and of N, two-pad nets. True when P and N swap sides between the
+    ends (looking from one end to the other, P is left of N at one end and right of it at the other), so two
+    tracks side by side cannot join them without crossing; None when the pads don't form two ends"""
+    if len(pp) != 2 or len(pn) != 2:
+        return None
+    d = lambda a, b: math.hypot(a['x'] - b['x'], a['y'] - b['y'])
+    p0, p1 = pp
+    n0, n1 = (pn[0], pn[1]) if d(p0, pn[0]) + d(p1, pn[1]) <= d(p0, pn[1]) + d(p1, pn[0]) else (pn[1], pn[0])
+    if max(d(p0, n0), d(p1, n1)) >= 0.5 * min(d(p0, p1), d(n0, n1)):
+        return None                     # not two ends with P and N close together at each
+    dx = (p1['x'] + n1['x'] - p0['x'] - n0['x']) / 2; dy = (p1['y'] + n1['y'] - p0['y'] - n0['y']) / 2
+
+    def side(a, b):
+        c = dx * (a['y'] - b['y']) - dy * (a['x'] - b['x'])
+        return 0 if abs(c) < 0.2 * d(a, b) * math.hypot(dx, dy) else (1 if c > 0 else -1)
+    s0, s1 = side(p0, n0), side(p1, n1)
+    if s0 == 0 or s1 == 0:
+        return None
+    return s0 != s1
 
 
 def find_pairs(nets, spec, suffixes=None):

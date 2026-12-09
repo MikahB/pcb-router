@@ -54,6 +54,13 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   (M zone-to-zone)`; MCP `get_report` adds `zone_to_zone_after` and `pours_not_joined`
   (`not_zone_to_zone_after` stays). When the first finish round is discarded, the plain pass now runs on the board
   before it (it had none).
+- Differential pairs: `_P_C` / `_N_C` (a lane after its AC coupling caps) are pair endings by default, so
+  `pairs: "auto"` routes such a lane together. The example board's `PCIE_PER0_P_C` / `PCIE_PER0_N_C` were routed
+  as two single nets.
+- New diagnosis reason `pair crossover`: a net of a pair whose P and N swap sides between the ends. Routed as two
+  nets they must cross, so one boxes the other in, and the report used to blame that copper ("walled in by copper
+  ... another finish round frees it"), which no round does. The detail says to swap P and N at one end, which a
+  link with lane polarity inversion (PCIe, USB 3, SATA) allows at the AC caps. Reported by fcarraustewart in #3.
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,
