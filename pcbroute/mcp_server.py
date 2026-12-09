@@ -443,11 +443,14 @@ def get_report(config: str) -> dict:
     for r in rep.get('rounds', []):
         d = r.get('drc') or {}
         rounds.append({'board': os.path.basename(r.get('board', '')), 'unconnected': d.get('unconnected'),
-                       'zone_to_zone': d.get('unconnected_zone', 0), 'violations_ours': d.get('ours'),
+                       'zone_to_zone': d.get('unconnected_zone', 0),
+                       'not_zone_to_zone': (d.get('unconnected') or 0) - d.get('unconnected_zone', 0) if d else None,
+                       'violations_ours': d.get('ours'),
                        'violations_pre_existing': d.get('pre'), 'discarded': bool(r.get('discarded'))})
     final = kept_round(rep) or {}
     return {'summary': summary_lines(rep, assign, board), 'unconnected_before': rep.get('unconnected_before'),
             'unconnected_after': final.get('unconnected'), 'zone_to_zone_after': final.get('unconnected_zone', 0),
+            'not_zone_to_zone_after': (final.get('unconnected') or 0) - final.get('unconnected_zone', 0) if final else None,
             'pours_not_joined': final.get('zone_opens', []),
             'stages': stages, 'rounds': rounds,
             'not_finished': [{k: x.get(k) for k in ('net', 'reason', 'detail', 'blockers')} for x in rep.get('diagnosis', [])],

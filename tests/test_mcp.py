@@ -70,7 +70,7 @@ def test_server_reports_pcb_router_version():
 
 def test_report_pin_map_and_net(finished):
     rep = _json(_call('get_report', config=str(finished)))
-    assert rep['unconnected_after'] == 3 and rep['zone_to_zone_after'] == 2 and rep['pours_not_joined'][0]['net'] == 'GND'
+    assert rep['unconnected_after'] == 3 and rep['zone_to_zone_after'] == 2 and rep['pours_not_joined'][0]['net'] == 'GND' and rep['not_zone_to_zone_after'] == 1
     assert rep['summary'][0].startswith('PIN SWAPS: 1 net') and rep['not_finished'][0]['reason'] == 'parts'
     pm = _json(_call('pin_map', config=str(finished)))
     assert pm['swaps'] == [{'ref': 'U1', 'net': 'D1', 'old_pin': 'A2', 'new_pin': 'B7', 'old_function': 'IO_L1N_T0_34',

@@ -14,8 +14,8 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   different layers before a track between them, and report.md lists them under "Not finished" with the two zones
   named. A zone without a name was not recognized at all (KiCad 10 writes no quotes for it): its items had no
   net, so the plain pass and the diagnosis tried a net called "". The log and report say `unconnected N
-  (M zone-to-zone)`; MCP `get_report` has `zone_to_zone_after` and `pours_not_joined` in place of
-  `not_zone_to_zone_after`. When the first finish round is discarded, the plain pass now runs on the board
+  (M zone-to-zone)`; MCP `get_report` adds `zone_to_zone_after` and `pours_not_joined`
+  (`not_zone_to_zone_after` stays). When the first finish round is discarded, the plain pass now runs on the board
   before it (it had none).
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
