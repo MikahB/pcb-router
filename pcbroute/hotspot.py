@@ -339,7 +339,7 @@ def escape_blockers(ctx, cfg, net):
     a via; the router can't see this, since the net may still route alone between the balls."""
     from .stage import movable
     from .detect import bgas
-    big = {b['ref'] for b in bgas(ctx.board)}
+    big = {b['ref'] for b in bgas(ctx.board, cfg=ctx.cfg)}
     npads = {}
     for q in ctx.board['pads']:
         npads[q['ref']] = npads.get(q['ref'], 0) + 1

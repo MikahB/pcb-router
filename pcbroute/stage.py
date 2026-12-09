@@ -455,7 +455,7 @@ class Ctx:
             for sh in m.shapes.get(L, []):
                 if sh['k'] == 'poly' and sh.get('ref') and '.' in sh['ref']:
                     ext.setdefault(sh['ref'], []).extend(sh['pts'])
-        arrays_all = {b['ref'] for b in bgas(self.board)} | {g.ref for g in self.groups}
+        arrays_all = {b['ref'] for b in bgas(self.board, cfg=self.cfg)} | {g.ref for g in self.groups}
         arrays_planned = self.escape_planned(arrays_all) | {g.ref for g in self.groups}
         x0, y0, x1, y1 = self.st.get("window", self.cfg["window"])
         kept = []; own = {}; taken = []

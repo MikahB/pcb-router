@@ -19,23 +19,65 @@ def pads_by_ref(board):
     return out
 
 
-def area_array(pads, min_pads=16, max_pitch=1.3):
-    """grid fit of a part's SMD pads: (pitch, nx, ny, fill) or None"""
+def area_array(pads, min_pads=16, max_pitch=1.3, force=False):
+    """grid fit of a part's SMD pads: (pitch, nx, ny, fill) or None. An area array either fills at least
+    0.45 of its pitch grid (a BGA, also a checkerboard: its pitch is the diagonal), or has a second row of pads
+    one row in from its outline on 3 sides or 4 (a staggered dual-row part like the aQFN, a BGA with an empty
+    center). force: a grid fit for any part with 2 SMD pads or more (the config's parts.<ref>.area_array)"""
     smd = [p for p in pads if not p['th']]
-    if len(smd) < min_pads:
+    if len(smd) < (2 if force else min_pads):
         return None
     xy = np.array([(p['x'], p['y']) for p in smd])
     d = np.hypot(xy[:, None, 0] - xy[None, :, 0], xy[:, None, 1] - xy[None, :, 1]); d[d < 1e-6] = 9e9
     pitch = float(np.median(d.min(axis=1)))
-    if pitch > max_pitch or pitch < 0.3:
+    if not force and (pitch > max_pitch or pitch < 0.3):
         return None
     nx = len(np.unique(np.round(xy[:, 0] / (pitch / 4))))
     ny = len(np.unique(np.round(xy[:, 1] / (pitch / 4))))
     span = (np.ptp(xy[:, 0]) / pitch + 1) * (np.ptp(xy[:, 1]) / pitch + 1)
     fill = len(smd) / max(span, 1)
-    if nx < 4 or ny < 4 or fill < 0.45:
-        return None         # QFN/QFP rows (2 lines of pads per side) do not fill the area
+    if force:
+        return pitch, nx, ny, fill
+    if nx < 4 or ny < 4:
+        return None         # one or two lines of pads: a connector, a header, an SOIC
+    if fill < 0.45 and not two_rows_deep(xy, pitch):
+        return None         # QFN/QFP rows (one line of pads per side) do not fill the area
     return pitch, nx, ny, fill
+
+
+def two_rows_deep(xy, pitch, share=0.5, min_pads=8):
+    """a second row of pads about one pitch in from the outline, with at least `share` as many pads as the
+    outer row and on at least 3 of the 4 sides: a staggered dual-row part (aQFN) or a BGA with few rows.
+    A QFN or QFP has one row per side; its exposed pad and a module's center pads sit deeper. Measured in the
+    part's own frame: the pads turned so their nearest neighbors lie along the axes (a part placed at 45 degrees)"""
+    d = np.hypot(xy[:, None, 0] - xy[None, :, 0], xy[:, None, 1] - xy[None, :, 1]); d[d < 1e-6] = 9e9
+    v = xy[d.argmin(axis=1)] - xy
+    a4 = 4 * np.arctan2(v[:, 1], v[:, 0])           # directions modulo 90 degrees
+    t = -np.arctan2(np.sin(a4).sum(), np.cos(a4).sum()) / 4
+    if abs(t) > 1e-3:
+        c, s_ = np.cos(t), np.sin(t)
+        xy = xy @ np.array([[c, s_], [-s_, c]])
+    x0, y0 = xy.min(axis=0); x1, y1 = xy.max(axis=0)
+    edge = np.stack([xy[:, 0] - x0, x1 - xy[:, 0], xy[:, 1] - y0, y1 - xy[:, 1]], axis=1)
+    depth = edge.min(axis=1)
+    outer = depth < 0.25 * pitch
+    second = (depth >= 0.5 * pitch) & (depth <= 1.25 * pitch)
+    if second.sum() < max(min_pads, share * outer.sum()):
+        return False
+    sides = {int(k) for k in edge[second].argmin(axis=1)}
+    return len(sides) >= 3
+
+
+def row_pitch(pads):
+    """the step from one row of pads to the next: the pitch, or for a checkerboard (nearest pads on the
+    diagonal) the pitch over sqrt 2"""
+    xy = np.array([(p['x'], p['y']) for p in pads])
+    d = np.hypot(xy[:, None, 0] - xy[None, :, 0], xy[:, None, 1] - xy[None, :, 1]); d[d < 1e-6] = 9e9
+    k = d.argmin(axis=1)
+    v = np.abs(xy[k] - xy)
+    lo, hi = v.min(axis=1), v.max(axis=1)
+    diag = np.median(lo / np.maximum(hi, 1e-9)) > 0.8
+    return float(np.median(hi)) if diag else float(np.median(d.min(axis=1))), bool(diag)
 
 
 def ring(p, bbox, pitch):
@@ -50,17 +92,22 @@ def bgas(board, min_pads=16, cfg=None):
     fpid = {f['ref']: f.get('fpid') for f in board.get('footprints', [])}
     byref = pads_by_ref(board); npads = collections.Counter(p['net'] for p in board['pads'])
     out = []
+    parts = (cfg or {}).get('parts') or {}
     for ref, ps in sorted(byref.items()):
-        a = area_array(ps, min_pads)
+        force = (parts.get(ref) or {}).get('area_array')
+        if force is False:
+            continue
+        a = area_array(ps, min_pads, force=force is True)
         if not a:
             continue
         pitch, nx, ny, fill = a
         smd = [p for p in ps if not p['th']]
+        rp, stag = row_pitch(smd)
         bb = (min(p['x'] for p in smd), min(p['y'] for p in smd), max(p['x'] for p in smd), max(p['y'] for p in smd))
         per = collections.Counter()
         for p in smd:
             if not power_net(p['net']) and npads[p['net']] > 1:
-                per[ring(p, bb, pitch)] += 1
+                per[ring(p, bb, rp)] += 1
         deep = max(per) if per else 0
         esc = {'via_in_pad': pitch <= 0.65, 'dogbone': 'diag', 'min_ring': 2}
         fp = library.footprint(fpid.get(ref), ref, cfg)
@@ -69,7 +116,7 @@ def bgas(board, min_pads=16, cfg=None):
         esc.update({k: v for k, v in pe.items() if k in ('via_in_pad', 'dogbone')})
         out.append({'ref': ref, 'pitch': round(pitch, 3), 'cols': nx, 'rows': ny, 'side': smd[0]['side'],
                     'signal_pins_per_ring': dict(sorted(per.items())), 'deepest_signal_ring': deep,
-                    'needs_escape': deep >= 2, 'footprint': fpid.get(ref),
+                    'needs_escape': deep >= 2, 'footprint': fpid.get(ref), **({'checkerboard': True} if stag else {}),
                     'family': library.pin_rules(ref, ps, cfg)['family'], 'escape': esc})
     return out
 

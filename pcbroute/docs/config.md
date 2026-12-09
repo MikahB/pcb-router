@@ -223,8 +223,16 @@ for the nets being routed, so a victim is moved away from a fixed aggressor.
 Keyed by reference. Every BGA that `detect` finds is handled even if it isn't listed; list a part
 to change its escape or to give it flexible pins.
 
+`detect` takes a part as an area array when its SMD pads (16 or more, at a pitch of 0.3 to 1.3 mm) fill at
+least 0.45 of their pitch grid (a BGA; a checkerboard counts at its diagonal pitch), or when a second row of
+pads runs about one pitch in from the outline on at least 3 sides, with at least half as many pads as the outer
+row (a staggered dual-row part like the nRF52840 aQFN-73, a BGA with an empty center). A QFN or QFP, with one
+row per side and its exposed pad deeper in, is not one. `area_array` overrides this per part, and `check`
+warns about an `escape` (or a stage's `escapes` entry) that no area-array part takes.
+
 | key | meaning |
 |---|---|
+| `area_array` | `true`: handle the part as an area array (escape plan, fan-out, reserved escapes, kept out of the local stage) even when `detect` does not find one, e.g. a sparse or staggered ball field. `false`: never, even when `detect` does |
 | `escape.via_in_pad` | via in the ball pad (needs filled and capped vias at fab). Default true at 0.65 mm pitch and below. `"power"`: only the power and ground balls; `"inner_rings"`: only balls of ring `vip_ring` (3) and deeper, where dogbones have no room |
 | `escape.dogbone` | `diag`: a via on the diagonal between four balls. `radial`: around the pad (passives) |
 | `escape.sides` | `["F"]` / `["B"]`: only escape pads on that side |
