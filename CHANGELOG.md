@@ -58,7 +58,8 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   as a track in the stages, with its net class width, like a signal. Before, every such net was a power net: the
   stages left it out, the fan-out found no plane for it, and only the last plain pass tried it, one pad pair at a
   time with everything else already routed. Nets listed in `power_nets` stay power nets; a board with no zones at
-  all keeps the old rule.
+  all keeps the old rule. New key `signal_nets`: regexes of nets routed as tracks whatever their name, zones or
+  pins (a rail that only has a small pour, for example), when the rule above doesn't catch them.
 - Fixed: a net whose name KiCad escapes in the board file (a label `JTAG/TDI` is saved as `/JTAG{slash}TDI`)
   was never routed by the finish rounds. KiCad's DRC report shows the name unescaped, so the net had no pads
   under that name; the diagnosis then called it a power net with no plane. DRC net names now take the board's

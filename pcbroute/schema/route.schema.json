@@ -1443,6 +1443,13 @@
    },
    "description": "Extra regexes of power / ground nets (added to GND, AGND/DGND, +rails, VCC*/VDD*/VSS*). Nets with a zone on an inner layer count as power too. Power nets are never routed as signals; they get plane vias."
   },
+  "signal_nets": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "Regexes of nets routed as tracks in the stages, with their net class width, whatever their name, zones or pins (a rail with no plane to land on, such as a per-chip VDD that is only a small pour). Wins over power_nets."
+  },
   "cache": {
    "type": "boolean",
    "description": "Keep what earlier runs learned in <out>/cache (default true): routes that cannot exist (keyed by a hash of the obstacles and terminals, so a stale entry never matches), and each scenario's congestion history. false: every run starts cold and is reproducible."

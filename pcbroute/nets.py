@@ -7,20 +7,25 @@
 # has a zone on some layer of the board. A net that matches only by its name and has no zone anywhere, on a
 # board that has zones (a local rail such as +1V2 from an LDO to its decaps), has nothing to land a via on: it is
 # routed as a track, like a signal, in the stages (with its net class width), not left to the last plain pass.
-# is_supply() still calls it a supply (part and bus detection count it out).
+# is_supply() still calls it a supply (part and bus detection count it out). The config's `signal_nets` makes any
+# net a track net, whatever its name, zones or pins.
 import re
 
 POWER = ['^GND$', r'^(/.*/)?[AD]?GND(_.*)?$', r'^\+', r'^(/.*/)?V(CC|DD|SS)']
 _extra = []
 _planes = set()
 _tracks = set()         # nets of the learned board that match a power pattern but have no zone: routed as tracks
+_signal = []            # the config's `signal_nets`: never power, whatever their name, zones or pins
 
 
-def configure(patterns=None, board=None):
-    """patterns: extra regexes from the config (`power_nets`); board: learn the nets with inner plane zones"""
-    global _extra
+def configure(patterns=None, board=None, signal=None):
+    """patterns: extra regexes from the config (`power_nets`); board: learn the nets with inner plane zones;
+    signal: the config's `signal_nets`, regexes of nets routed as tracks whatever they match"""
+    global _extra, _signal
     if patterns:
         _extra = [p for p in patterns if p not in POWER]
+    if signal is not None:
+        _signal = list(signal)
     if board is not None:
         learn(board)
 
@@ -57,6 +62,8 @@ def is_supply(n):
 def is_power(n):
     if not n or n.startswith('unconnected') or n.startswith('__'):
         return True
+    if any(re.search(p, n) for p in _signal):
+        return False
     if n in _planes:
         return True
     if any(re.search(p, n) for p in _extra):

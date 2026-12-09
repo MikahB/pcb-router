@@ -467,7 +467,8 @@ def plain_pass(cfg, a, cur, d, added, report, tag=''):
     if ex:
         log('plain pass: leaving out %s (finish.nets.exclude)' % ', '.join(n.split('/')[-1] or n for n in ex))
         nets = [n for n in nets if n not in ex]
-    power = lambda n: any(re.search(p, n) for p in cfg.get('finish', {}).get('power_nets', POWER))
+    power = lambda n: not any(re.search(s, n) for s in cfg.get('signal_nets') or []) and \
+        any(re.search(p, n) for p in cfg.get('finish', {}).get('power_nets', POWER))
     tried = set()
     for k, net in enumerate(nets):
         if d is None or routable(d) == 0:
@@ -561,7 +562,8 @@ def island_pass(cfg, a, cur, d, added, report, tag, tried):
             cur, d = pour_via_trial(cfg, a, cur, d, added, report, p, '%si%dp' % (tag, j))
             if d is not d0 or not usable(p):
                 continue
-        power = any(re.search(x, p['net']) for x in cfg.get('finish', {}).get('power_nets', POWER))
+        power = not any(re.search(s, p['net']) for s in cfg.get('signal_nets') or []) and \
+            any(re.search(x, p['net']) for x in cfg.get('finish', {}).get('power_nets', POWER))
         if p['pads'] and power and finish_stage(cfg).get('fanout') is not None and cfg.get('finish', {}).get('island_vias', True):
             # a via to the plane next to the piece's pads joins it the shortest way, where one fits
             d0 = d

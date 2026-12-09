@@ -51,3 +51,16 @@ def test_unzoned_rail_is_not_a_bus_net():
         assert detect.bus_nets(b, 'U1', 'U2') == ['A']
     finally:
         nets.learn({'pads': [], 'zones': []})
+
+
+def test_signal_nets_route_a_zoned_rail_as_a_track():
+    try:
+        nets.configure(None, board(GND_POUR + [{'net': '+1V2', 'layers': ['F.Cu'], 'pts': [[[0, 0], [1, 0], [1, 1]]]}]),
+                       [r'^\+1V2$', '^GND$'])
+        assert not nets.is_power('+1V2')            # has a pour, but the config says track
+        assert not nets.is_power('GND')
+        assert nets.is_supply('+1V2')               # still not a bus net
+        assert nets.is_power('')                    # no-connect stays out
+    finally:
+        nets.configure(None, None, [])
+        nets.learn({'pads': [], 'zones': []})
