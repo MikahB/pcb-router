@@ -61,7 +61,7 @@ def add_edit_parsers(sub):
     common(s, out=False)
     s.add_argument('net'); s.add_argument('box', nargs=4, type=float, metavar=('X0', 'Y0', 'X1', 'Y1'))
     s.add_argument('--pads-only', action='store_true', help='only pads count: spots that are free once tracks and vias are ripped')
-    s.add_argument('--via', help='diameter,drill in mm (default: the config\'s via, else the board\'s)')
+    s.add_argument('--via', help='diameter,drill in mm (default: the via the config\'s stages place, fab.via first, else the board\'s)')
     s.add_argument('--neckdown', help='regex of parts whose courtyard uses the neck-down clearance (on top of the config\'s)')
     s.add_argument('--neck-clearance', type=float, default=0.1)
     s.add_argument('--top', type=int, default=12)
@@ -312,7 +312,11 @@ def dispatch_edit(a):
     from . import boardedit as E
     cfg = None
     if getattr(a, 'config', None):
-        cfg = json.load(open(a.config))
+        from .config import load_edit_config
+        try:
+            cfg = load_edit_config(a.config)
+        except ValueError as e:
+            sys.exit('%s: %s' % (a.config, e))
     via = [float(v) for v in a.via.split(',')] if getattr(a, 'via', None) else None
     try:
         if a.cmd == 'viaspot':
@@ -367,8 +371,6 @@ def dispatch_edit(a):
         elif a.cmd == 'add-via':
             r = E.add_via(a.board, a.out, a.net, a.at, via=via, layer=a.layer, to=a.to, width=a.width, rip=a.rip, cfg=cfg)
         elif a.cmd == 'straighten':
-            if cfg and cfg.get('project') and not os.path.isabs(cfg['project']):
-                cfg['project'] = os.path.join(os.path.dirname(os.path.abspath(a.config)), cfg['project'])
             r = E.straighten(a.board, a.out, cfg=cfg, nets=a.nets, check_drc=not a.no_drc, passes=a.passes,
                              locked=a.locked, log=lambda *x: print(*x, file=sys.stderr))
         elif a.cmd == 'sync':

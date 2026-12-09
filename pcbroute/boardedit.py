@@ -87,6 +87,13 @@ def _box(box):
     return [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
 
 
+def _cfg_via(cfg):
+    """the via the stages place: fab.via, else the top-level via (load_edit_config resolves the rest), or None"""
+    c = cfg or {}
+    v = (c.get('fab') or {}).get('via') or c.get('via')
+    return [float(x) for x in v] if v else None
+
+
 def _neckdown(cfg, refs=None, clearance=0.1):
     rules = list((cfg or {}).get('neckdown') or [])
     if refs:
@@ -108,8 +115,8 @@ def viaspot(board, net, box, via=None, pads_only=False, neckdown_refs=None, neck
         raise EditError('the box is %.0f mm2: give one of 100 mm2 or less, around the pad' % ((box[2] - box[0]) * (box[3] - box[1])))
     args = {'board': board, 'net': net, 'box': box, 'pads_only': pads_only, 'top': top,
             'neckdown': _neckdown(cfg, neckdown_refs, neck_clearance)}
-    if via or (cfg or {}).get('via'):
-        args['via'] = [float(v) for v in (via or cfg['via'])]
+    if via or _cfg_via(cfg):
+        args['via'] = [float(v) for v in via] if via else _cfg_via(cfg)
     return _run('viaspot', args, cfg)
 
 
@@ -166,7 +173,7 @@ def em_check(board, cfg=None, nets=None):
     if os.path.exists(pro):
         from .rules import Rules
         rules = Rules(pro)
-    via = (cfg or {}).get('via') or [0.35, 0.2]
+    via = _cfg_via(cfg) or [0.35, 0.2]
     res = emaware.check_board(b, emodel.read_stackup(board), s, rules, nets, via_drill=via[1])
     res['board'] = board
     return res
@@ -358,8 +365,8 @@ def add_via(board, out, net, at, via=None, layer=None, to=None, width=None, rip=
         raise EditError('a stub needs its layer')
     args = {'board': board, 'out': out, 'net': net, 'at': [float(v) for v in at], 'layer': layer,
             'to': [float(v) for v in to] if to else None, 'width': width, 'rip': rip}
-    if via or (cfg or {}).get('via'):
-        args['via'] = [float(v) for v in (via or cfg['via'])]
+    if via or _cfg_via(cfg):
+        args['via'] = [float(v) for v in via] if via else _cfg_via(cfg)
     return _record(out, 'add-via', args, _run('add_via', args, cfg))
 
 
