@@ -54,6 +54,10 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   (M zone-to-zone)`; MCP `get_report` adds `zone_to_zone_after` and `pours_not_joined`
   (`not_zone_to_zone_after` stays). When the first finish round is discarded, the plain pass now runs on the board
   before it (it had none).
+- Fixed: a net whose name KiCad escapes in the board file (a label `JTAG/TDI` is saved as `/JTAG{slash}TDI`)
+  was never routed by the finish rounds. KiCad's DRC report shows the name unescaped, so the net had no pads
+  under that name; the diagnosis then called it a power net with no plane. DRC net names now take the board's
+  spelling.
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,
