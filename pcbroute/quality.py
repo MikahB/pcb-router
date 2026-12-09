@@ -698,8 +698,8 @@ def gate(d, cfg=None, strict=None, ignored=()):
     checks a project may ignore, e.g. silk_edge_clearance, missing_courtyard, dangling tracks as errors).
     Fails on violations of fail_on that our copper caused, and on any of fail_any in the strict run (dangling
     tracks and vias, shorts, crossings, whoever made them), except the dangling ends of nets still unconnected
-    (partial routes kept on purpose). What is left open (those ends, unconnected items that are not
-    zone-to-zone) is listed in 'open', and fails the gate too with drc_gate.unconnected. None when the gate is off"""
+    (partial routes kept on purpose). What is left open (those ends, every unconnected item: a zone-to-zone one is
+    still there after the refill, two pours of one net nothing joins) is listed in 'open', and fails the gate too with drc_gate.unconnected. None when the gate is off"""
     from .drc import item
     G = (cfg or {}).get('drc_gate', {})
     if G is False:
@@ -732,7 +732,7 @@ def gate(d, cfg=None, strict=None, ignored=()):
     if ends:
         opn.append('%d dangling ends of partial routes' % ends)
     if d.get('unconnected_real'):
-        nets = d.get('unconnected_nets', [])
+        nets = list(d.get('unconnected_nets', [])) + [n for n in d.get('zone_open_nets', []) if n not in d.get('unconnected_nets', [])]
         opn.append('%d unconnected (%s)' % (d['unconnected_real'], ', '.join(_short(n) for n in nets[:8]) + (' ...' if len(nets) > 8 else '')))
     if G['unconnected']:
         fails += opn

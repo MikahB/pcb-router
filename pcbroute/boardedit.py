@@ -475,9 +475,8 @@ def drc_gate(board, cfg=None):
     d = drc(board, pro, cli)
     if d is None:
         raise EditError('KiCad DRC failed on %s' % board)
-    real = [u for u in d['unconnected'] if not all(i['k'] == 'zone' for i in u['items'])]
-    summ = {'unconnected': len(d['unconnected']), 'unconnected_real': len(real), 'violations': d['violations'],
-            'unconnected_nets': sorted({u['net'] for u in real})}
+    from .drc import counts
+    summ = dict(counts(d), violations=d['violations'])
     g = gate(summ, dict(cfg or {}, drc_gate=dict((cfg or {}).get('drc_gate') or {})), drc(board, pro, cli, force=STRICT),
              ignored(pro))
     g['project_violations'] = d['violations']

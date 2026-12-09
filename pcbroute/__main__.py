@@ -470,7 +470,7 @@ def plain_pass(cfg, a, cur, d, added, report, tag=''):
     power = lambda n: any(re.search(p, n) for p in cfg.get('finish', {}).get('power_nets', POWER))
     tried = set()
     for k, net in enumerate(nets):
-        if d is None or d['unconnected_real'] == 0:
+        if d is None or routable(d) == 0:
             break
         if net not in d['unconnected_nets']:
             continue                    # joined by an earlier net's copper
@@ -480,7 +480,7 @@ def plain_pass(cfg, a, cur, d, added, report, tag=''):
         for j in range(cfg.get('finish', {}).get('plain_pairs', 12)):
             pairs = [u for u in (d or {}).get('raw_unconnected', []) if u['net'] == net and pair_key(u) not in tried
                      and len([i for i in u['items'] if i['k'] not in ('zone', 'other')]) >= 2]
-            if not pairs or d['unconnected_real'] == 0:
+            if not pairs or routable(d) == 0:
                 break
             tried.add(pair_key(pairs[0]))
             cur, d = plain_trial(cfg, a, cur, d, added, report, net, '%s%d_%d' % (tag, k, j), fan=False, pair=pairs[0],
@@ -490,22 +490,53 @@ def plain_pass(cfg, a, cur, d, added, report, tag=''):
     return cur, d
 
 
-def islands(cfg, board, nets=()):
+def islands(cfg, board, nets=(), first=()):
     """the cut-off pieces of zone nets (islands_kicad.py): [{'net', 'items': [piece item, main body item], 'dist',
-    'pads'}], nearest first"""
+    'pads', 'vias'}], those of the nets in first (pours KiCad reports zone to zone) first, then nearest first"""
     out = os.path.splitext(board)[0] + '.islands.json'
     if os.path.exists(out):
         os.remove(out)
-    subprocess.run([kpy(cfg), os.path.join(HERE, 'islands_kicad.py'), board, out] + list(nets), capture_output=True, text=True)
+    via = cfg.get('via', [0.35, 0.2])
+    subprocess.run([kpy(cfg), os.path.join(HERE, 'islands_kicad.py'), board, out, '--via=%g,%g' % tuple(via[:2])] + list(nets),
+                   capture_output=True, text=True)
     if not os.path.exists(out):
         return []
-    return sorted(json.load(open(out)), key=lambda p: (p['dist'], p['net']))
+    return sorted(json.load(open(out)), key=lambda p: (p['net'] not in first, p['dist'], p['net']))
+
+
+def pour_via_trial(cfg, a, cur, d, added, report, p, name):
+    """a cut-off piece whose pour overlaps the main body's pour on another layer (islands_kicad 'vias'): one
+    through via there joins them. Each spot is one trial (KiCad's DRC judges it, plain_better keeps it).
+    Returns (board, drc) as plain_trial does"""
+    net = p['net']
+    for k, v in enumerate(p.get('vias', [])[:cfg.get('finish', {}).get('pour_via_spots', 3)]):
+        res = {'stage': 'plain_%s_%d' % (name, k), 'nets': [net], 'rip_stage_nets': False, 'failed': [], 'conflicts': 0,
+               'nvias': 1, 'length': 0.0, 'segs': {}, 'stubs': [], 'w': {}, 'vias': {net: [[v['x'], v['y']]]}}
+        c2 = dict(cfg, board=cur, board_json='', stages=[], rip=[], moves=[], groups=[])
+        nxt = os.path.join(cfg['out'], 'routed_plain_%s_%d.kicad_pcb' % (name, k))
+        try:
+            ap = apply(c2, [res], cur, nxt, added)
+        except SystemExit as e:         # the plain pass must never cost the result
+            log('plain pass %s via %.2f, %.2f failed: %s' % (net, v['x'], v['y'], e)); continue
+        copy_project(cfg, nxt)
+        d2 = drc_summary(cfg, nxt, added + ap['added'])
+        ok = bool(ap['added']) and plain_better(d, d2)
+        log('plain pass %s pours on %s joined by a via at %.2f, %.2f: %s%s' % (
+            net.split('/')[-1], ' and '.join(v['layers']), v['x'], v['y'], short(d2), '' if ok else ' (not kept)'))
+        if ok:
+            added += ap['added']
+            report['stages'].append(summary(res)); report['rounds'].append({'board': nxt, 'drc': d2, 'dangling': ap['dangling']})
+            return nxt, d2
+    return cur, d
 
 
 def island_pass(cfg, a, cur, d, added, report, tag, tried):
     """pieces of a zone net cut off from the rest (a pad whose bit of pour reaches nothing else, an island that
-    KiCad reports zone to zone with no useful position): each is routed end to end to the nearest copper of the
-    net's main body, as a power pair"""
+    KiCad reports zone to zone with no useful position, a second pour of the net that nothing joins): a piece
+    whose pour overlaps the main body's on another layer gets a via there first; else (or when no via spot
+    passes the DRC) it is routed end to end to the nearest copper of the net's main body, as a power pair.
+    The pieces of nets KiCad reports zone to zone go first"""
+    from .drc import zone_only
     nets = sorted({u['net'] for u in d.get('raw_unconnected', []) if u['net']})
     nets = [n for n in nets if n not in finish_excluded(cfg, nets)]
     if not nets:
@@ -517,11 +548,19 @@ def island_pass(cfg, a, cur, d, added, report, tag, tried):
         side = [i for i in p['items'] if not i.get('main') and i.get('grp') != 'm']
         return any(i['k'] != 'fill' or i.get('layer') in sig for i in side)
     for j in range(cfg.get('finish', {}).get('plain_pairs', 12)):
-        ps = [p for p in islands(cfg, cur, nets) if pair_key(p) not in tried and usable(p)]
+        first = {u['net'] for u in d.get('raw_unconnected', []) if u['net'] and zone_only(u)}
+        ps = [p for p in islands(cfg, cur, nets, first) if pair_key(p) not in tried and (usable(p) or p.get('vias'))]
         if not ps or not d.get('unconnected'):
             break
         p = ps[0]; tried.add(pair_key(p))
-        log('plain pass: %s piece with %s cut off, %.1f mm from the rest' % (p['net'].split('/')[-1], ', '.join(p['pads']) or 'no pads', p['dist']))
+        log('plain pass: %s piece with %s cut off, %.1f mm from the rest%s' % (
+            p['net'].split('/')[-1], ', '.join(p['pads']) or 'no pads', p['dist'],
+            '; %d via spots where its pour overlaps the rest' % len(p['vias']) if p.get('vias') else ''))
+        if p.get('vias'):
+            d0 = d
+            cur, d = pour_via_trial(cfg, a, cur, d, added, report, p, '%si%dp' % (tag, j))
+            if d is not d0 or not usable(p):
+                continue
         power = any(re.search(x, p['net']) for x in cfg.get('finish', {}).get('power_nets', POWER))
         if p['pads'] and power and finish_stage(cfg).get('fanout') is not None and cfg.get('finish', {}).get('island_vias', True):
             # a via to the plane next to the piece's pads joins it the shortest way, where one fits
@@ -637,8 +676,8 @@ DANGLING = ('track_dangling', 'via_dangling')
 
 
 def round_better(d2, d):
-    """a finish round (with its plain pass) is kept when it leaves fewer real unconnected items, or as many and
-    fewer unconnected items in all (zone pieces count) or, those equal too, fewer violations"""
+    """a finish round (with its plain pass) is kept when it leaves fewer real unconnected items (zone-to-zone ones
+    count: drc.counts), or as many and fewer unconnected items in all or, those equal too, fewer violations"""
     if d2 is None:
         return False
     if d is None:
@@ -650,8 +689,8 @@ def round_better(d2, d):
 def dangling_ids(r):
     """the tracks and vias a DRC (drc()) calls dangling, except those of a net still unconnected: the end of a
     partial route dangles too, and peeling it off pass after pass only widens the gap the next pass must route"""
-    from .drc import item
-    open_nets = {u['net'] for u in r.get('unconnected', []) if u.get('net')}
+    from .drc import item, zone_only
+    open_nets = {u['net'] for u in r.get('unconnected', []) if u.get('net') and not zone_only(u)}
     return [it['uuid'] for v in r['items'] if v['type'] in DANGLING for it in v.get('items', [])
             if it.get('uuid') and item(it)['net'] not in open_nets]
 
@@ -824,7 +863,8 @@ def plain_better(d, d2, strict=False):
     violation (clearance, short, ...) rises. Real items count first; a zone piece joined to its net (all
     unconnected items) counts when the real ones stay as they were. strict (a trial with rips): the real count
     must drop, or stay with a zone piece joined and no more dangling ends. A rip that closes one net and opens
-    another is a trade, and fewer dangling ends (the rip takes them along) would keep it"""
+    another is a trade, and fewer dangling ends (the rip takes them along) would keep it. The real count holds the
+    zone-to-zone items too (drc.counts), so a trial that closes a pad but splits a pour is a trade as well"""
     if d2 is None:
         return False
     hard = lambda v: sum(n for k, n in v.items() if k in COPPER)
@@ -845,16 +885,20 @@ def plain_better(d, d2, strict=False):
 def drc_summary(cfg, board, added=None):
     """KiCad DRC of board; with added (the items we wrote, from apply) the violations are split into ours
     (by stage) and pre-existing"""
-    from .drc import drc, attribute
+    from .drc import drc, attribute, counts
     d = drc(board, cfg.get('project'), kcli(cfg))
     if d is None:
         return None
-    real = [u for u in d['unconnected'] if not all(i['k'] == 'zone' for i in u['items'])]
-    out = {'unconnected': len(d['unconnected']), 'unconnected_real': len(real), 'violations': d['violations'],
-           'unconnected_nets': sorted({u['net'] for u in real}), 'raw_unconnected': d['unconnected']}
+    out = dict(counts(d), violations=d['violations'], raw_unconnected=d['unconnected'])
     if added is not None:
-        out.update(attribute(d['items'], added, {u['net'] for u in d['unconnected'] if u.get('net')}))
+        out.update(attribute(d['items'], added, set(out['unconnected_nets'])))
     return out
+
+
+def routable(d):
+    """the unconnected items the finish rounds and the plain pass route pair by pair (a pad, track or via end);
+    the zone-to-zone ones (pours of one net nothing joins) are left to the island pass"""
+    return d['unconnected_real'] - d.get('unconnected_zone', 0)
 
 
 def fingerprint(cfg):
@@ -1009,8 +1053,8 @@ def run(cfg, a):
     for k in range(k0, rounds + 1):
         if step != 'start' and step != 'round':
             break
-        if d is None or d['unconnected_real'] == 0:
-            break
+        if d is None or routable(d) == 0:
+            break               # zone-to-zone items only: the plain pass after the rounds (its island pass) has them
         excl = set(finish_excluded(cfg, d['unconnected_nets']))
         if not set(d['unconnected_nets']) - set(fixed) - excl:
             log('finish: only nets left that are walled in for good or left out by finish.nets.exclude: %s' % ', '.join(
@@ -1030,6 +1074,7 @@ def run(cfg, a):
         report['exact_written'] += len(check_render(c2, [best], st['name']))
         nxt = os.path.join(cfg['out'], 'routed_%d.kicad_pcb' % k)
         added0 = list(added)            # restored when the round is discarded
+        plained0 = plained
         ap = apply(c2, [best], cur, nxt, added)
         added += ap['added']
         copy_project(cfg, nxt)
@@ -1051,7 +1096,7 @@ def run(cfg, a):
             for r in report['rounds'][nround - 1:]:
                 r['discarded'] = True
             added[:] = added0           # the copper of the discarded boards is not on the kept one
-            plained = cur               # and the kept board had its plain pass already
+            plained = plained0          # the kept board had its plain pass with its own round (routed_0 had none)
             break
         cur, d = nxt, d2
         if rounds:
@@ -1155,7 +1200,7 @@ def short(d):
         return 'DRC failed'
     v = d['violations']
     keep = {k: n for k, n in v.items() if not k.startswith(('silk', 'lib_', 'text_'))}
-    return 'unconnected %d (%d not zone-to-zone), violations %s' % (d['unconnected'], d['unconnected_real'], keep)
+    return 'unconnected %d (%d zone-to-zone), violations %s' % (d['unconnected'], d.get('unconnected_zone', 0), keep)
 
 
 def working_copy_md(rep):
@@ -1242,6 +1287,8 @@ def report_md(rep):
                 len(r['dangling']), ', '.join(sorted({p for x in r['dangling'] for p in x.get('pads', [])})[:30]) or '-'))
         if r['drc'] and r['drc']['unconnected_nets']:
             L.append('  - still unconnected: ' + ', '.join(n.split('/')[-1] for n in r['drc']['unconnected_nets'][:40]))
+        if r['drc'] and r['drc'].get('zone_open_nets'):
+            L.append('  - pours not joined (zone to zone): ' + ', '.join(n.split('/')[-1] for n in r['drc']['zone_open_nets']))
     hs = [(s['stage'], h) for s in rep['stages'] for h in s.get('hotspots', [])]
     if hs:
         L += ['', '## Hot spots', '', 'Where failed nets failed and what was in the way (last hotspot map of each stage):', '',
@@ -1256,8 +1303,17 @@ def report_md(rep):
         L += ['', '## Walled in (not tried again)', '']
         for f in rep['fixed']:
             L.append('- %s (%s): %s' % (f['net'].split('/')[-1], f['kind'], f['detail']))
+    from .summary import kept_round
+    zo = (kept_round(rep) or {}).get('zone_opens') or []
+    if rep.get('diagnosis') or zo:
+        L += ['', '## Not finished', '']
+    if zo:
+        L += ['Pours of one net that nothing joins: KiCad still reports them zone to zone after the refill. The finish '
+              'tried a via where they overlap on different layers and a track between them. Join them in KiCad: a via '
+              'or a track from one pour to the other, or one zone over both areas.', '']
+        L += ['- %s: %s' % (u['net'].split('/')[-1] or u['net'], ' - '.join(u['zones'])) for u in zo] + ['']
     if rep.get('diagnosis'):
-        L += ['', '## Not finished', '', 'Each net was tried again on the final board: alone, then without loose copper of other nets, '
+        L += ['Each net was tried again on the final board: alone, then without loose copper of other nets, '
               'then without small parts. The first step that gets it through names the reason.', '']
         for x in rep['diagnosis']:
             L += ['### %s: %s' % (x['net'].split('/')[-1] or x['net'], x['reason']), '', x['detail'], '']

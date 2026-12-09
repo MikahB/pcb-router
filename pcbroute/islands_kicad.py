@@ -7,6 +7,9 @@
 # (a piece of pour with nothing of the net on it) becomes a pair too, its side given as points inside the fill.
 # Each pair also carries points inside the main body's fill near the piece ('fill' items, grp 'm'): a route
 # may end anywhere in the net's pour, not only on the one item named (KiCadRoutingTools' plane region joins).
+# A piece with pour of its own that overlaps the main body's pour on another layer (two pours of one net, one
+# above the other, that share no pad) also carries 'vias': spots where one through via lands in both fills, clear
+# of other nets' copper and holes on every layer, roomiest first (--via=dia,drill: the via's size, mm).
 # Also importable (groups()): cleanup_kicad's stitching uses the same grouping.
 import sys, os, json, math
 import pcbnew
@@ -119,10 +122,108 @@ def fill_points(b, L, u, near=None, R=FILL_NEAR, cap=FILL_MAX):
     return [{'k': 'fill', 'layer': name, 'x': T(v.x), 'y': T(v.y), 'd': round(T(int(d)), 3)} for d, v in out[:cap]]
 
 
+VIA_CLEAR = 0.2     # mm from a via spot to other nets' copper (KiCad's DRC judges the via in the end)
+HOLE_CLEAR = 0.25   # mm between drill edges
+VIA_SPOTS = 3
+
+
+def _segdist(p, a, c):
+    dx, dy = c.x - a.x, c.y - a.y; L2 = float(dx * dx + dy * dy)
+    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2))
+    return math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+
+
+def obstacles(b, netname, tracks, pads):
+    """other nets' copper as (kind, data, half width, drill radius or 0): a via reaches every layer, so all of it
+    counts, and the via-keepout rule areas"""
+    out = []
+    for t in tracks:
+        if t.GetNetname() == netname:
+            continue
+        if t.Type() == pcbnew.PCB_VIA_T:
+            out.append(('pt', t.GetPosition(), t.GetWidth(pcbnew.F_Cu) / 2, t.GetDrillValue() / 2))
+        else:
+            out.append(('seg', (t.GetStart(), t.GetEnd()), t.GetWidth() / 2, 0))
+    for p in pads:
+        if p.GetNetname() == netname and netname:
+            continue
+        bb = p.GetBoundingBox()
+        r = math.hypot(bb.GetWidth(), bb.GetHeight()) / 2
+        out.append(('pt', bb.Centre(), r, p.GetDrillSize().x / 2 if p.HasHole() else 0))
+    keep = [z for z in b.Zones() if z.GetIsRuleArea() and z.GetDoNotAllowVias()]
+    return out, keep
+
+
+def _meets(o, box):
+    """an obstacle that reaches into box (x0, y0, x1, y1, in nm)"""
+    k, g, r, h = o
+    pts = g if k == 'seg' else (g,)
+    return min(q.x for q in pts) - r <= box[2] and max(q.x for q in pts) + r >= box[0] and \
+        min(q.y for q in pts) - r <= box[3] and max(q.y for q in pts) + r >= box[1]
+
+
+def room(v, obs, vr, dr):
+    """how far a via of radius vr (drill radius dr) at v stays from the obstacles beyond the clearances, in nm"""
+    best = float('inf')
+    for k, g, r, h in obs:
+        d = _segdist(v, g[0], g[1]) if k == 'seg' else math.hypot(v.x - g.x, v.y - g.y)
+        best = min(best, d - r - vr - pcbnew.FromMM(VIA_CLEAR))
+        if h:
+            best = min(best, math.hypot(v.x - g.x, v.y - g.y) - h - dr - pcbnew.FromMM(HOLE_CLEAR))
+    return best
+
+
+def via_spots(b, own, mainf, obs, keep, dia, drill, cap=VIA_SPOTS):
+    """[{'x', 'y', 'layers', 'room'}]: spots where a through via of diameter dia (mm) lies inside a fill of the
+    piece (own: [(layer, polyset)]) and one of the main body (mainf) on another layer, roomiest first, at least a
+    via apart"""
+    vr, dr = pcbnew.FromMM(dia / 2), pcbnew.FromMM(drill / 2)
+    cands = []
+    for La, ua in own:
+        for Lb, ub in mainf:
+            if La == Lb:
+                continue
+            c = pcbnew.SHAPE_POLY_SET(ua)
+            c.BooleanIntersection(ub)
+            if c.OutlineCount() == 0:
+                continue
+            c.Deflate(vr + pcbnew.FromMM(0.05), pcbnew.CORNER_STRATEGY_ROUND_ALL_CORNERS, pcbnew.FromMM(0.005))
+            if c.OutlineCount() == 0:
+                continue
+            bb = c.BBox()
+            # a grid of at most ~900 points over the overlap
+            s = max(pcbnew.FromMM(FILL_STEP), int(math.sqrt(max(1, bb.GetWidth() * bb.GetHeight()) / 900.0)))
+            m = pcbnew.FromMM(3)
+            box = (bb.GetLeft() - m, bb.GetTop() - m, bb.GetRight() + m, bb.GetBottom() + m)
+            near = [o for o in obs if _meets(o, box)]
+            y = bb.GetTop()
+            while y <= bb.GetBottom():
+                x = bb.GetLeft()
+                while x <= bb.GetRight():
+                    v = pcbnew.VECTOR2I(int(x), int(y))
+                    if c.Contains(v) and not any(z.Outline().Contains(v) for z in keep):
+                        r = room(v, near, vr, dr)
+                        if r >= 0:     # room past 1 mm is no better; then nearer the overlap's middle
+                            cands.append((min(r, pcbnew.FromMM(1)), -math.hypot(x - bb.Centre().x, y - bb.Centre().y), v,
+                                          (b.GetLayerName(La), b.GetLayerName(Lb))))
+                    x += s
+                y += s
+    cands.sort(key=lambda e: (-e[0], -e[1], e[2].x, e[2].y))
+    out = []
+    for r, _, v, ls in cands:
+        if all(math.hypot(v.x - pcbnew.FromMM(o['x']), v.y - pcbnew.FromMM(o['y'])) >= 2 * vr for o in out):
+            out.append({'x': T(v.x), 'y': T(v.y), 'layers': list(ls), 'room': round(T(int(r)), 3)})
+        if len(out) >= cap:
+            break
+    return out
+
+
 if __name__ == '__main__':
-    b = pcbnew.LoadBoard(sys.argv[1])
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    via = next(([float(x) for x in a.split('=', 1)[1].split(',')] for a in sys.argv[1:] if a.startswith('--via=')), [0.35, 0.2])
+    b = pcbnew.LoadBoard(args[0])
     pcbnew.ZONE_FILLER(b).Fill(b.Zones()); b.BuildConnectivity()
-    want = sys.argv[3:] or sorted({z.GetNetname() for z in b.Zones() if z.GetNetname() and not z.GetIsRuleArea()})
+    want = args[2:] or sorted({z.GetNetname() for z in b.Zones() if z.GetNetname() and not z.GetIsRuleArea()})
     tracks = list(b.GetTracks()); pads = [p for f in b.GetFootprints() for p in f.Pads()]
     out = []
     for netname in want:
@@ -132,10 +233,16 @@ if __name__ == '__main__':
         bfill = [isl[j] for j in main if j < n0]
         if not body:
             continue
+        obs = None
         for g in gs:
             if g is main:
                 continue
             its = [mine[j - n0] for j in g if j >= n0]
+            vias = []
+            if any(j < n0 for j in g) and bfill:
+                if obs is None:
+                    obs = obstacles(b, netname, tracks, pads)
+                vias = via_spots(b, [isl[j] for j in g if j < n0], bfill, obs[0], obs[1], via[0], via[1])
             if its:
                 best = None
                 for a in its:
@@ -174,8 +281,8 @@ if __name__ == '__main__':
             mf.sort(key=lambda p: (p['d'], p['layer'], p['x'], p['y']))
             mf = [dict(p, net=netname, grp='m') for p in mf[:3 * FILL_MAX]]     # all layers: the caller keeps its own
             out.append({'net': netname, 'items': side + [dict(item(c, netname), main=True)] + mf,
-                        'dist': round(T(best[0]), 3),
+                        'dist': round(T(best[0]), 3), 'vias': vias,
                         'pads': sorted('%s.%s' % (x.GetParentFootprint().GetReference(), x.GetNumber()) for x in its if x.GetClass() == 'PAD')})
-    json.dump(out, open(sys.argv[2], 'w'))
+    json.dump(out, open(args[1], 'w'))
     print('cut-off pieces %d' % len(out))
     sys.stdout.flush(); os._exit(0)

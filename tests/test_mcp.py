@@ -44,7 +44,8 @@ def finished(tmp_path):
         'stages': [{'stage': 'main', 'nets': 2, 'failed': [], 'conflicts': 0, 'vias': 4, 'length_mm': 10.0,
                     'swap_nets': 1, 'moves': [], 'ripped_items': 0}],
         'rounds': [{'board': str(out / 'routed_0.kicad_pcb'),
-                    'drc': {'unconnected': 3, 'unconnected_real': 1, 'ours': {}, 'pre': {'silk_overlap': 2}}}],
+                    'drc': {'unconnected': 3, 'unconnected_real': 3, 'unconnected_zone': 2, 'ours': {}, 'pre': {'silk_overlap': 2},
+                            'zone_opens': [{'net': 'GND', 'zones': ['zone on F.Cu (corner 1.00, 1.00)', 'zone on B.Cu (corner 9.00, 1.00)']}]}}],
         'diagnosis': [{'net': '/X', 'reason': 'parts', 'detail': 'C5 in the way', 'blockers': ['C5'],
                        'image': str(out / 'diagnosis' / 'diag_X.png')}]}))
     return cfg
@@ -69,7 +70,7 @@ def test_server_reports_pcb_router_version():
 
 def test_report_pin_map_and_net(finished):
     rep = _json(_call('get_report', config=str(finished)))
-    assert rep['unconnected_after'] == 3 and rep['not_zone_to_zone_after'] == 1
+    assert rep['unconnected_after'] == 3 and rep['zone_to_zone_after'] == 2 and rep['pours_not_joined'][0]['net'] == 'GND' and rep['not_zone_to_zone_after'] == 1
     assert rep['summary'][0].startswith('PIN SWAPS: 1 net') and rep['not_finished'][0]['reason'] == 'parts'
     pm = _json(_call('pin_map', config=str(finished)))
     assert pm['swaps'] == [{'ref': 'U1', 'net': 'D1', 'old_pin': 'A2', 'new_pin': 'B7', 'old_function': 'IO_L1N_T0_34',
