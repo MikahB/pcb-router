@@ -2,6 +2,15 @@
 import json, fnmatch
 
 
+def item_clearance(R, s):
+    """the clearance a board item (a shape or a pad record of the board json) asks of other nets' copper: its net's
+    class clearance, or its own clearance ('cl': a pad's or its footprint's local clearance in KiCad) when that is
+    larger. A pair keeps the larger of its two items' clearances, as KiCad's DRC does."""
+    c = R.clearance(s['net'])
+    o = s.get('cl')
+    return max(c, o) if o else c
+
+
 class Rules:
     def __init__(self, pro_path, override=None):
         pro = json.load(open(pro_path))

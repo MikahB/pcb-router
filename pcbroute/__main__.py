@@ -62,7 +62,8 @@ def extract(cfg, board=None, bj=None, drc_known=None):
     if fresh:
         try:
             old = json.load(open(bj))
-            fresh = old.get('version', 1) >= 5 and old.get('source', board) == board
+            # version 7: pads' own clearances ('cl'); a json of an older extract is read again
+            fresh = old.get('version', 1) >= 7 and old.get('source', board) == board
         except Exception:
             fresh = False
     if not fresh:

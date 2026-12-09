@@ -91,6 +91,8 @@ class Checker:
             self.old[L] = old
             self.oc[L] = [core(s) for s in old]
             self.ot[L] = STRtree([c[0] for c in self.oc[L]]) if old else None
+        # pads with their own clearance ask for more than the largest netclass rule: look that much further
+        self.reach = REACH + max([s.get('cl') or 0.0 for L in self.layers for s in self.old[L]] + [0.0])
         rings = [LineString(list(p) + [p[0]]) for p in board.get('outline') or [] if len(p) > 2]
         self.edge = MultiLineString(rings) if rings else None
 
@@ -111,7 +113,10 @@ class Checker:
         for x in (s, o):            # a necked piece of track: the region's clearance (KiCad: the custom rule)
             if x.get('nc') is not None:
                 c = min(c, x['nc'])
-        return ('clearance', c)
+        # a pad's own clearance ('cl'): KiCad's DRC takes an item's local clearance before custom rules (the
+        # neck-down region's does not lower it), the larger of the pair's
+        own = max(s.get('cl') or 0.0, o.get('cl') or 0.0)
+        return ('clearance', max(c, own))
 
     @staticmethod
     def index(shapes):
@@ -144,7 +149,7 @@ class Checker:
                 for tree, lst, cs, kind in srcs:
                     if tree is None:
                         continue
-                    for idx in tree.query(g, predicate='dwithin', distance=r + REACH):
+                    for idx in tree.query(g, predicate='dwithin', distance=r + self.reach):
                         idx = int(idx)
                         if kind == 'new' and (idx <= k or ns[idx]['item'] == s['item']):
                             continue

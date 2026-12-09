@@ -6,7 +6,7 @@ import pcbnew, sys, os, json
 b = pcbnew.LoadBoard(sys.argv[1]); M = 1e6
 cu = [b.GetLayerName(l) for l in b.GetEnabledLayers().CuStack()]
 lid = {n: b.GetLayerID(n) for n in cu}
-o = {'version': 6, 'layers': cu, 'shapes': {L: [] for L in cu}, 'pads': [], 'zones': [], 'keepouts': [], 'footprints': []}
+o = {'version': 7, 'layers': cu, 'shapes': {L: [] for L in cu}, 'pads': [], 'zones': [], 'keepouts': [], 'footprints': []}
 
 
 def poly(ps):
@@ -20,6 +20,18 @@ def poly(ps):
 def fn(p):
     f = p.GetPinFunction() or ''
     return f[:-len(p.GetNumber()) - 1] if f.endswith('_' + p.GetNumber()) else f
+
+
+def own_clearance(p):
+    """the pad's own clearance in mm (the pad's local clearance, else its footprint's), None when neither sets one"""
+    try:
+        c = p.GetClearanceOverrides(None)
+    except Exception:
+        try:
+            c = p.GetLocalClearance()
+        except Exception:
+            c = None
+    return c / M if c else None
 
 
 for f in b.Footprints():
@@ -37,13 +49,14 @@ for f in b.Footprints():
     for p in f.Pads():
         ls = [L for L in cu if p.IsOnLayer(lid[L])]
         pid = f.GetReference() + '.' + p.GetNumber()
+        cl = own_clearance(p)       # only when set: boards without one give the same json as before
         for L in ls:
             for pts in poly(p.GetEffectivePolygon(lid[L], pcbnew.ERROR_OUTSIDE)):
-                o['shapes'][L].append({'k': 'poly', 'pts': pts, 'net': p.GetNetname(), 'ref': pid})
+                o['shapes'][L].append(dict({'k': 'poly', 'pts': pts, 'net': p.GetNetname(), 'ref': pid}, **({'cl': cl} if cl else {})))
         th = p.GetAttribute() in (pcbnew.PAD_ATTRIB_PTH, pcbnew.PAD_ATTRIB_NPTH)
-        o['pads'].append({'ref': f.GetReference(), 'n': p.GetNumber(), 'net': p.GetNetname(), 'x': p.GetPosition().x / M,
-                          'y': p.GetPosition().y / M, 'side': side, 'th': th, 'layers': ls,
-                          'fn': fn(p), 'type': p.GetPinType()})
+        o['pads'].append(dict({'ref': f.GetReference(), 'n': p.GetNumber(), 'net': p.GetNetname(), 'x': p.GetPosition().x / M,
+                               'y': p.GetPosition().y / M, 'side': side, 'th': th, 'layers': ls,
+                               'fn': fn(p), 'type': p.GetPinType()}, **({'cl': cl} if cl else {})))
         if p.GetDrillSizeX() > 0:
             for L in cu:
                 o['shapes'][L].append({'k': 'circ', 'x': p.GetPosition().x / M, 'y': p.GetPosition().y / M,

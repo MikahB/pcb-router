@@ -2,6 +2,7 @@
 import math, re, random
 import numpy as np
 from .model import segdist, _polydist_grid
+from .rules import item_clearance
 
 
 def seg_polydist(ax, ay, bx, by, pts):
@@ -139,7 +140,7 @@ class Escapes:
             qn = self.c.pads[q]['net']
             if qn == net:
                 continue
-            need = max(m.via_dia / 2 + max(R.clearance(net), R.clearance(qn)), m.via_drill / 2 + R.hole_clearance)
+            need = max(m.via_dia / 2 + max(R.clearance(net), item_clearance(R, self.c.pads[q])), m.via_drill / 2 + R.hole_clearance)
             if math.hypot(self.c.pads[q]['x'] - x, self.c.pads[q]['y'] - y) > 2 * self.c.pitch:
                 continue
             for L, pts in lst:
@@ -168,7 +169,7 @@ class Escapes:
                 for q, lst in self.c.polys.items():
                     if q == n or self.c.pads[q]['net'] == net:
                         continue
-                    need = self.stub_w / 2 + max(R.clearance(net), R.clearance(self.c.pads[q]['net'])) - 1e-6
+                    need = self.stub_w / 2 + max(R.clearance(net), item_clearance(R, self.c.pads[q])) - 1e-6
                     for LL, pts in lst:
                         if LL != L:
                             continue
@@ -428,9 +429,9 @@ class SlotBlocks:
 
     def _pad(self, gr, s, via=False):
         out = []; m = self.r.m; p = gr.c.pads[s]
-        need = self.w / 2 + max(self.c, m.R.clearance(p['net'])) + m.M
+        need = self.w / 2 + max(self.c, item_clearance(m.R, p)) + m.M
         if via:
-            need = max(m.via_dia / 2 + max(self.c, m.R.clearance(p['net'])), m.via_drill / 2 + m.R.hole_clearance) + m.M
+            need = max(m.via_dia / 2 + max(self.c, item_clearance(m.R, p)), m.via_drill / 2 + m.R.hole_clearance) + m.M
         for L, pts in gr.c.polys.get(s, []):
             if L not in self.r.li:
                 continue

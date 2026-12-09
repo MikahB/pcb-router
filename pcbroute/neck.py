@@ -195,8 +195,10 @@ def sealed_parts(cfg, board, rules=None):
         # the best of the four ways decides
         best = -1.0
         for half in _half_axes([v for s in own for v in s['pts']], p['x'], p['y']):
+            # (a pad's own clearance is not capped by a region: KiCad puts it before the custom rules)
             sl = min(polydist(x, y, s['pts']) - max(c, min(R.clearance(s['net']) if s['net'] else R.min_clearance,
-                                                           k[1] if k else 9.0)) for x, y in half for s in others)
+                                                           k[1] if k else 9.0), s.get('cl') or 0.0)
+                     for x, y in half for s in others)
             best = max(best, sl)
         hw = best - M - FG / 2          # the half width a track on the grid may have there
         found.setdefault((p['ref'], p['n']), []).append((hw < w / 2 - 1e-9, max(0.0, math.floor(2 * hw / 0.005 + 1e-6) * 0.005), w, c))
