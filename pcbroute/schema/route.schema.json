@@ -184,6 +184,10 @@
      "comment": {
       "type": "string"
      },
+     "area_array": {
+      "type": "boolean",
+      "description": "true: handle the part as an area array (escapes, fan-out, reserved escapes) even when detect does not see one, e.g. a sparse or staggered ball field; false: never, even when detect does"
+     },
      "escape": {
       "type": "object",
       "properties": {

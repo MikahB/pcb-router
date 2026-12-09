@@ -6,6 +6,14 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+- Staggered and sparse ball fields are area arrays (#8). `detect` took a part as one only when its pads filled
+  0.45 of their pitch grid, so the nRF52840 aQFN-73 (a staggered outer and inner row around an exposed pad, a
+  fill of 0.38) was not one: its `escape` did nothing, and the fan-out, reserved escapes and local stage skipped
+  it. A part with a second row of pads one pitch in from its outline on at least 3 sides now counts too (also a
+  BGA with only its outer rows), and a checkerboard counts its rings at its row spacing. QFN, QFP, modules,
+  connectors and headers still don't. New per-part key `parts.<ref>.area_array` (`true` / `false`) overrides
+  the detection, and `check` warns about a part's `escape`, or a stage's `escapes` entry, that no area-array
+  part takes.
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,

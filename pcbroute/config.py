@@ -359,10 +359,46 @@ def check_config(cfg, board):
         if 'match' in st['nets'] and not st['nets']['match'] and not st.get('fanout'):
             out.append(('error', 'stage %s selects no nets' % st['name']))
     out += _fab_checks(cfg, c)
+    out += _area_array_checks(cfg, board, refs)
     for k, b in enumerate(cfg.get('buses', [])):
         for r in b.get('between', []):
             if r not in refs:
                 out.append(('error', 'bus %s: part %s is not on the board' % (b.get('name', 'bus%d' % k), r)))
+    return out
+
+
+def _area_array_checks(cfg, board, refs):
+    """escape rules that no area-array part takes: an aQFN or a sparse array that detect does not see as one
+    (parts.<ref>.area_array makes it one), or a regex that misses"""
+    out = []
+    bg = {b['ref'] for b in detect.bgas(board, cfg=cfg)}
+    parts = cfg.get('parts') or {}
+    bus_ends = {r for b in cfg.get('buses', []) for r in b.get('between', [])}
+    hint = 'set parts.%s.area_array: true if it is one'
+    for ref, pc in parts.items():
+        pc = pc or {}
+        if ref not in refs:
+            continue
+        if pc.get('area_array') is True and ref not in bg:
+            out.append(('warn', 'part %s: area_array is true but it has fewer than 2 SMD pads' % ref))
+        elif pc.get('escape') and ref not in bg and ref not in bus_ends and not pc.get('flexible'):
+            out.append(('warn', ('part %s: not detected as an area array and in no bus, so its escape is not used '
+                                 '(no fan-out stage, no reserved escapes): ' + hint) % (ref, ref)))
+    for st in cfg.get('stages') or []:
+        for e in st.get('escapes') or []:
+            rx = e.get('refs')
+            if not isinstance(rx, str) or e.get('dogbone') == 'radial':
+                continue        # radial escapes are for passives and connectors
+            try:
+                hit = sorted(r for r in refs if re.search(rx, r))
+            except re.error:
+                continue
+            if not hit:
+                out.append(('warn', 'stage %s: escapes entry %r matches no part' % (st.get('name'), rx)))
+            elif not set(hit) & bg:
+                out.append(('warn', ('stage %s: escapes entry %r matches %s, none of them detected as an area array: '
+                                     'reserved escapes, the local stage and the fan-out skip them; ' + hint)
+                            % (st.get('name'), rx, ', '.join(hit[:6]), hit[0])))
     return out
 
 
