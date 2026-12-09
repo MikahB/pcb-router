@@ -235,8 +235,8 @@ def copy_project(cfg, board_path):
     own = os.path.splitext(cfg['project'])[0] + '.kicad_dru'
     regions = cfg.get('neck_regions', [])
     if regions:
-        from .neck import dru
-        open(base + '.kicad_dru', 'w').write(dru(regions, open(own).read() if os.path.exists(own) else ''))
+        from .neck import dru, min_track
+        open(base + '.kicad_dru', 'w').write(dru(regions, open(own).read() if os.path.exists(own) else '', min_track(cfg)))
     elif os.path.exists(own):
         from .neck import not_zones
         open(base + '.kicad_dru', 'w').write(not_zones(open(own).read()))

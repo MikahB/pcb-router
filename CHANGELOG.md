@@ -12,6 +12,11 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   and the log names them. `finish.nets` is also merged into the finish rounds' selection instead of replacing
   it: a `nets` with only an `exclude` made the rounds route nothing. The diagnosis lists an excluded net as
   `excluded` instead of trying it, and the finish rounds stop when only excluded or walled-in nets are left.
+- Fixed: the `.kicad_dru` rule written for each `neckdown` region asked for tracks of at least `width`, so
+  KiCad's DRC flagged the narrower tracks inside the courtyard (legal ones, at the board's own width). The rule
+  now caps the width at `width` and keeps the board's minimum: `fab.min_track`, else the project's minimum track
+  width, else its narrowest netclass track. Rules of this kind already in a project's `.kicad_dru` (taken back by
+  `pcb-router sync`) are read as a cap too, and a region's old rule is replaced, not repeated. Routing is the same.
 - `pcb-router check` and `explain` name the parts whose pads a track of the net class can't leave on the
   router's grid, and the `neckdown` that frees them. On a 0.4 mm pitch QFN with 0.2 mm pads, a 0.2 mm track and
   0.2 mm clearance, a track on a pad's axis is exactly the clearance away from the next pads: KiCad accepts it,
