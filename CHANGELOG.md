@@ -13,10 +13,12 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
   it: a `nets` with only an `exclude` made the rounds route nothing. The diagnosis lists an excluded net as
   `excluded` instead of trying it, and the finish rounds stop when only excluded or walled-in nets are left.
 - Fixed: the `.kicad_dru` rule written for each `neckdown` region asked for tracks of at least `width`, so
-  KiCad's DRC flagged the narrower tracks inside the courtyard (legal ones, at the board's own width). The rule
-  now caps the width at `width` and keeps the board's minimum: `fab.min_track`, else the project's minimum track
-  width, else its narrowest netclass track. Rules of this kind already in a project's `.kicad_dru` (taken back by
-  `pcb-router sync`) are read as a cap too, and a region's old rule is replaced, not repeated. Routing is the same.
+  KiCad's DRC flagged the narrower tracks inside the courtyard (legal ones, at the board's own width). The floor
+  is now the board's minimum when that is lower than `width`: `fab.min_track`, else the project's minimum track
+  width, else its narrowest netclass track. The rule sets no upper limit: the router narrows only the tracks
+  between the pads, and a wider power or ground track that enters the courtyard is legal. Rules already in a
+  project's `.kicad_dru` (taken back by `pcb-router sync`) that cap the width are made a floor again, and a
+  region's old rule is replaced, not repeated. Routing is the same.
 - Fixed: `viaspot` (and the other board queries and edits, CLI and MCP) read `route.json` as raw JSON, so a
   config that gives the via only as `fab.via` (the documented way) got the board's own via instead of the one the
   stages place. They now read the config the way a run does: paths relative to the config file and the `fab`
