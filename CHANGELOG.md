@@ -6,6 +6,8 @@ knows, and a config written for a newer format (`"version"`) is refused with a m
 
 ## Unreleased
 
+## 0.1.0a2
+
 - Supplies routed as tracks (a power net by name with no zone anywhere, such as a `+1V2` from an LDO to its
   decaps) give way to the signals. The finish rounds leave them out (the plain pass after each round routes
   them with their net class width, as before the rule that routes them as tracks), unblock and the hotspot rounds no longer rip
