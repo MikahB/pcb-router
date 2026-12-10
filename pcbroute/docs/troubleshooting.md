@@ -15,6 +15,9 @@ Every key named here is described in full in the config reference (`pcb-router d
 - **KiCad DRC of the result**: KiCad's own count of unconnected items (zones refilled first), and how many of
   them are zone to zone, and the violations split in two: **from the router's copper** (should be 0) and **already on the board** (were there
   before the run; not the router's to fix).
+- **Differential pairs routed as two nets** (in `report.md`): a pair a stage could not route side by side,
+  with the reason (no room, or P and N swap sides between the ends). Its tracks are uncoupled; the skew per pair
+  is in "Layout rules". Route it by hand if the interface needs a coupled pair.
 - **Not finished**: one line per net still unconnected, with a reason (below) and a picture in `diagnosis/`
   (MCP: `explain_net`, which returns the picture). Zone-to-zone items are listed there too, with the two zones
   named: two pours of one net (or two pieces of one pour) that nothing joins. The DRC refilled the zones, so a
@@ -38,6 +41,7 @@ relaxed search found, and what is in the way (red circles).
 | `congestion` | the net routes alone on the final board; it lost to the other nets | another finish round (`finish.rounds`); more `iters` or `seeds` for its stage; a stage of its own; more layers for it (`net_layers`) |
 | `copper` | copper of other nets is in the way (named in the detail): copper this run added, or loose copper of the board | another finish round (`finish.rounds`); a larger `blocker_trials` (default 16) so the named-blocker step tries more ways; `rip` those nets in that region; if the copper is protected on purpose, leave it and hand route |
 | `parts` | parts that could not move are in the way (named) | add them to `movable`; raise `move_max`; allow turns with `rotate`; or move them in KiCad and run again |
+| `pair crossover` | the net is one of a differential pair (named) whose P and N swap sides between the ends: routed as two nets they must cross, so one boxes the other in | swap P and N at one end in the schematic (a link with lane polarity inversion, such as PCIe, USB 3 or SATA, allows it at the AC caps or the connector), or route the pair by hand with a via crossover. Another finish round or `rip` does not help |
 | `sealed pad` | a pad of the net (named) has no room to let a track of the net's width and clearance out: the pads around it are too close (a fine-pitch part) | a `neckdown` rule for the part (a narrower track and clearance inside its courtyard; `pcb-router check` gives the width); or a narrower net class for those nets |
 | `enclosed` | no path even without loose copper and small parts: protected or locked copper, large parts, zone keep-outs, or the net's own limits | allow more layers (`net_layers`, `layers`) or vias (`vias` of its bus); loosen `protect` / `protect_classes`; drop a zone from `zone_obstacles`; otherwise the placement must change |
 | `no pieces` | fewer than two pieces of the net inside the routing area | widen `window`; add the layer its pads are on to `layers` |

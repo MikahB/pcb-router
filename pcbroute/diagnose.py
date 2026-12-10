@@ -8,6 +8,8 @@
 #                        clearance: the pads around it are too close (a fine-pitch part; `neckdown` frees it)
 #   nothing helps     -> walled in by protected or locked copper, large parts, zones or its own layer/via limits
 #   excluded          -> not tried: finish.nets.exclude leaves it to the user
+# A net of a differential pair whose P and N swap sides between the ends is named first (pair crossover): routed as
+# two nets they must cross, so one of them is boxed in by the other whatever else moves.
 # One PNG per net shows its pieces, the path found and what is in the way.
 import os
 import matplotlib
@@ -84,6 +86,16 @@ def sealed_pads(ctx, net, terms):
     return out
 
 
+def _pair_cross(cfg, ctx, n):
+    """(P, N) when n is a net of a differential pair (by the pair suffixes) whose P and N swap sides between the
+    ends, else None"""
+    from .pairs import mate, crosses
+    m = mate(n, cfg.get('pair_suffixes'))
+    if not m or not all(ctx.pads.get(x) for x in m):
+        return None
+    return m if crosses(ctx.pads[m[0]], ctx.pads[m[1]]) else None
+
+
 def diagnose(cfg, st, nets, out_dir, max_nets=40, lg=log, input_board_json=None):
     """cfg / st: the finish config and stage on the final board. input_board_json: the extracted board the run
     started from; with it, the copper the run added counts as loose (else it carries board ids by now and would
@@ -111,7 +123,15 @@ def diagnose(cfg, st, nets, out_dir, max_nets=40, lg=log, input_board_json=None)
             rec.update(reason='no pieces', detail='fewer than two pieces inside the routing window (pads outside the window or on layers that are not routed)')
             out.append(rec); continue
         p = _route(base, n); ctx = base
-        if p is not None:
+        pc = _pair_cross(cfg, base, n) if p is None else None
+        if pc:
+            P, N = pc
+            rec.update(reason='pair crossover', pair=[P, N],
+                       detail='%s and %s swap sides between the ends: two tracks side by side cannot join them '
+                       'without crossing, so one of them is boxed in by the other. Swap P and N at one end in the '
+                       'schematic; a link with lane polarity inversion (PCIe, USB 3, SATA) allows it at the AC caps '
+                       'or the connector. Or route the pair by hand with a via crossover' % (_short(P), _short(N)))
+        elif p is not None:
             rec.update(reason='congestion', detail='routes alone on the final board: it lost to other nets. More iterations or seeds, or a stage of its own, will finish it')
         else:
             rx = relaxed('copper')
